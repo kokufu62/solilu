@@ -33,6 +33,7 @@ import type { AppConfig } from "../config.js";
 import type { DatabaseContext } from "../db/index.js";
 import { actor, actorKeys, blockedDomains, followers, posts } from "../db/schema.js";
 import { createCloudTasksQueueFromConfig } from "../queue/cloud-tasks.js";
+import { APP_USER_AGENT_SOFTWARE, APP_VERSION } from "../version.js";
 import {
   getActiveFollowerRecipients,
   recordDeliveryFailure,
@@ -102,7 +103,7 @@ export function createAppFederation(
   }
 
   const userAgent = {
-    software: "solilu/0.1.0",
+    software: APP_USER_AGENT_SOFTWARE,
     url: config.APP_ORIGIN,
   };
 
@@ -175,7 +176,7 @@ export function createAppFederation(
     return {
       software: {
         name: "solilu",
-        version: "0.1.0",
+        version: APP_VERSION,
       },
       protocols: ["activitypub"],
       openRegistrations: false,
