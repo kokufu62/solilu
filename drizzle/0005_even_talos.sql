@@ -1,0 +1,1 @@
+ALTER TABLE "site_settings" ADD COLUMN "show_sensitive_without_cw" boolean DEFAULT false NOT NULL;

@@ -1,0 +1,15 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: solilu
+      POSTGRES_PASSWORD: solilu_dev_password
+      POSTGRES_DB: solilu
+    ports:
+      - "5432:5432"
+    volumes:
+      - solilu_pgdata:/var/lib/postgresql/data
+
+volumes:
+  solilu_pgdata:

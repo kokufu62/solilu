@@ -1,0 +1,1 @@
+ALTER TABLE "site_settings" ALTER COLUMN "theme_color" SET DEFAULT '#22c55e';

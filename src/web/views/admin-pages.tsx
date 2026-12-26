@@ -1,0 +1,920 @@
+import type { PostWithAttachments } from "../../ap/posts.js";
+import type {
+  ActorRow,
+  BlockedDomainRow,
+  PasskeyRow,
+  SiteSettingsRow,
+} from "../../db/schema.js";
+import {
+  COMMON_TIMEZONES,
+  SUPPORTED_LOCALES,
+  getMessages,
+  normalizeLocale,
+  normalizeTimezone,
+} from "../../i18n/index.js";
+import { Layout } from "./layout.js";
+
+export function AdminLoginPage({ settings }: { settings: SiteSettingsRow }) {
+  const t = getMessages(settings.locale);
+  return (
+    <Layout title={t.loginTitle} settings={settings} includeAdminScript>
+      <section class="mx-auto max-w-sm rounded-xl border border-green-200/80 bg-white p-5 shadow-xs">
+        <h1 class="text-sm font-bold text-stone-700">{t.loginHeading}</h1>
+        <div id="auth-status" class="mt-3 hidden rounded-xl p-2.5 text-xs" />
+        <button
+          id="btn-passkey-login"
+          type="button"
+          class="mt-3.5 w-full rounded-xl bg-green-500 px-4 py-2 text-[13px] font-semibold text-white shadow-xs hover:bg-green-600"
+        >
+          {t.loginWithPasskey}
+        </button>
+      </section>
+    </Layout>
+  );
+}
+
+export function AdminSetupPage({
+  settings,
+  token,
+  valid,
+}: {
+  settings: SiteSettingsRow;
+  token: string;
+  valid: boolean;
+}) {
+  const t = getMessages(settings.locale);
+  return (
+    <Layout title={t.setupTitle} settings={settings} includeAdminScript>
+      <section class="mx-auto max-w-sm rounded-xl border border-green-200/80 bg-white p-5 shadow-xs">
+        <h1 class="text-sm font-bold text-stone-700">{t.setupHeading}</h1>
+        {!valid ? (
+          <p class="mt-3 text-xs text-red-700">
+            {t.setupInvalidPre}
+            <code>pnpm cli init</code>
+            {t.setupInvalidPost}
+          </p>
+        ) : (
+          <div class="mt-4 space-y-3">
+            <input
+              id="setup-passkey-label"
+              type="text"
+              value="Primary Passkey"
+              placeholder={t.deviceNamePlaceholder}
+              maxLength={60}
+              class="w-full rounded-xl border border-green-200 px-3 py-2 text-sm focus:border-green-500 focus:outline-none"
+            />
+            <div id="auth-status" class="hidden rounded-xl p-3 text-xs" />
+            <button
+              id="btn-passkey-setup"
+              type="button"
+              data-setup-token={token}
+              class="w-full rounded-xl bg-green-500 px-4 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-green-600"
+            >
+              {t.registerPasskey}
+            </button>
+          </div>
+        )}
+      </section>
+    </Layout>
+  );
+}
+
+/**
+ * Dedicated posting / composing screen (/admin/compose)
+ */
+export function AdminComposePage({
+  settings,
+  actorRow,
+  origin,
+  replyTarget,
+  returnTo = "/",
+  csrfToken,
+  flashMessage,
+}: {
+  settings: SiteSettingsRow;
+  actorRow: ActorRow;
+  origin: string;
+  replyTarget: PostWithAttachments | null;
+  returnTo?: string;
+  csrfToken: string;
+  flashMessage?: string;
+}) {
+  const t = getMessages(settings.locale);
+  const initialVisibility = replyTarget
+    ? replyTarget.visibility
+    : settings.defaultVisibility;
+
+  return (
+    <Layout
+      title={t.composeTitle}
+      settings={settings}
+      actorRow={actorRow}
+      origin={origin}
+      isAdmin
+      includeAdminScript
+      activeNav="compose"
+    >
+      {flashMessage && (
+        <div class="mb-4 rounded-xl border border-green-300 bg-green-50 px-4 py-2.5 text-xs text-green-900">
+          {flashMessage}
+        </div>
+      )}
+
+      {actorRow.state !== "active" && (
+        <div class="mb-4 rounded-xl border border-red-300 bg-red-50 px-4 py-2.5 text-xs text-red-900">
+          {t.postingPausedStatus(actorRow.state)}
+        </div>
+      )}
+
+      <div
+        id="offline-draft-banner"
+        class="mb-4 hidden rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs text-amber-900"
+      />
+
+      {/* Minimal Composer */}
+      <section class="mb-4 rounded-xl border border-green-200/80 bg-white p-3.5 shadow-xs sm:p-4">
+        {replyTarget && (
+          <div class="mb-3 flex items-start justify-between gap-2 rounded-xl border border-green-200 bg-green-50/80 px-3 py-2 text-xs text-green-950">
+            <div class="min-w-0 flex-1">
+              <p class="truncate text-green-900">↳ {replyTarget.contentMarkdown}</p>
+            </div>
+            <a
+              href="/admin/compose"
+              aria-label={t.cancelReply}
+              title={t.remove}
+              class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-green-800 hover:bg-green-100 hover:text-green-950"
+            >
+              ×
+            </a>
+          </div>
+        )}
+
+        <form
+          id="solilu-composer-form"
+          method="post"
+          action="/admin/posts"
+          enctype="multipart/form-data"
+          class="space-y-3"
+        >
+          <input type="hidden" name="csrf_token" value={csrfToken} />
+          <input type="hidden" name="return_to" value={returnTo} />
+          {replyTarget && (
+            <input type="hidden" name="in_reply_to_post_id" value={replyTarget.id} />
+          )}
+
+          <input
+            id="composer-cw"
+            type="text"
+            name="cw_summary"
+            placeholder={t.cwPlaceholder}
+            aria-label="CW"
+            maxLength={200}
+            class="w-full rounded-xl border border-green-200/80 bg-green-50/20 px-3 py-1.5 text-xs text-stone-700 placeholder:text-stone-400 focus:border-green-500 focus:bg-white focus:outline-none"
+          />
+
+          <textarea
+            id="composer-content"
+            name="content_markdown"
+            rows={5}
+            placeholder={t.contentPlaceholder}
+            aria-label={t.contentAriaLabel}
+            class="w-full rounded-xl border border-green-200 bg-white px-3 py-2 text-[13.5px] leading-relaxed text-stone-700 placeholder:text-stone-400 focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-200"
+          />
+
+          <input
+            id="composer-images"
+            type="file"
+            name="images"
+            multiple
+            accept="image/jpeg,image/png,image/webp,image/avif,image/gif"
+            class="sr-only"
+          />
+
+          <p id="image-picker-warning" class="hidden text-xs font-medium text-amber-800" />
+          <div id="image-preview-list" class="hidden grid-cols-1 gap-2.5 sm:grid-cols-2" />
+
+          {/* Compact icon-led action bar */}
+          <div class="flex flex-wrap items-center justify-between gap-2 border-t border-green-100 pt-2.5">
+            <div class="flex flex-wrap items-center gap-1.5">
+              {/* Image picker icon button */}
+              <button
+                id="btn-add-images"
+                type="button"
+                aria-label={t.addImagesAriaLabel}
+                title={t.addImagesAriaLabel}
+                class="inline-flex h-9 items-center gap-1 rounded-xl border border-green-200 bg-green-50/60 px-2.5 text-xs font-medium text-green-900 hover:bg-green-100"
+              >
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="3" y="5" width="18" height="14" rx="2" />
+                  <circle cx="8.5" cy="10" r="1.5" />
+                  <path stroke-linecap="round" stroke-linejoin="round" d="m21 16-5-5-4 4-2-2-5 5" />
+                </svg>
+                <span id="image-count-label" class="text-[11px] leading-none tabular-nums text-green-800">
+                  0/4
+                </span>
+              </button>
+
+              {/* Visibility selector */}
+              <select
+                id="composer-visibility"
+                name="visibility"
+                aria-label={t.visibilityAriaLabel}
+                title={t.visibilityAriaLabel}
+                class="solilu-select h-9 cursor-pointer rounded-xl border border-green-200 bg-white text-xs font-medium text-stone-700 focus:border-green-500 focus:outline-none"
+              >
+                <option value="public" selected={initialVisibility !== "followers"}>
+                  {t.visibilityPublic}
+                </option>
+                <option value="followers" selected={initialVisibility === "followers"}>
+                  {t.visibilityFollowers}
+                </option>
+              </select>
+
+              {/* Sensitive toggle */}
+              <label
+                title={t.sensitive}
+                class="inline-flex h-9 cursor-pointer items-center gap-1 rounded-xl border border-green-200 bg-white px-2.5 text-xs text-stone-600 hover:bg-green-50"
+              >
+                <input
+                  type="checkbox"
+                  name="is_sensitive"
+                  value="1"
+                  class="rounded accent-green-600"
+                />
+                <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M3 3l18 18M10.58 10.58a2 2 0 1 0 2.83 2.83M9.88 5.09A9.77 9.77 0 0 1 12 5c5 0 9 4 10 7a11.7 11.7 0 0 1-2.16 3.19M6.61 6.61A11.8 11.8 0 0 0 2 12c1 3 5 7 10 7 1.61 0 3.13-.39 4.46-1.08" />
+                </svg>
+                <span class="sr-only">{t.sensitive}</span>
+              </label>
+            </div>
+
+            <div class="flex items-center gap-2">
+              <span id="draft-save-status" class="text-[11px] text-stone-400" />
+              <button
+                id="btn-publish-post"
+                type="submit"
+                class="inline-flex h-9 items-center justify-center rounded-xl bg-green-500 px-5 text-xs font-semibold text-white shadow-xs hover:bg-green-600 disabled:opacity-50"
+              >
+                {t.publishButton}
+              </button>
+            </div>
+          </div>
+        </form>
+      </section>
+    </Layout>
+  );
+}
+
+/**
+ * Dedicated administration & settings screen (/admin)
+ */
+export function AdminSettingsPage({
+  settings,
+  actorRow,
+  origin,
+  followerStats,
+  blocked,
+  registeredPasskeys,
+  csrfToken,
+  flashMessage,
+}: {
+  settings: SiteSettingsRow;
+  actorRow: ActorRow;
+  origin: string;
+  followerStats: { active: number; dead: number };
+  blocked: BlockedDomainRow[];
+  registeredPasskeys: PasskeyRow[];
+  csrfToken: string;
+  flashMessage?: string;
+}) {
+  const currentLocale = normalizeLocale(settings.locale);
+  const currentTimezone = normalizeTimezone(settings.timezone);
+  const t = getMessages(currentLocale);
+  const timezoneOptions = COMMON_TIMEZONES.includes(currentTimezone)
+    ? COMMON_TIMEZONES
+    : [currentTimezone, ...COMMON_TIMEZONES];
+  const openAdvanced = Boolean(
+    flashMessage &&
+      (flashMessage.includes("Passkey") ||
+        flashMessage.includes("ブロック") ||
+        flashMessage.includes("Blocked") ||
+        flashMessage.includes("Unblocked") ||
+        flashMessage.includes("連合設定") ||
+        flashMessage.includes("Federation")),
+  );
+
+  return (
+    <Layout
+      title={t.adminTitle}
+      settings={settings}
+      actorRow={actorRow}
+      origin={origin}
+      isAdmin
+      includeAdminScript
+      activeNav="admin"
+    >
+      <div class="mb-3 flex items-center justify-between gap-2">
+        <h1 class="text-sm font-bold text-stone-700">{t.adminHeading}</h1>
+        <form method="post" action="/admin/logout">
+          <input type="hidden" name="csrf_token" value={csrfToken} />
+          <button
+            type="submit"
+            class="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs text-stone-600 hover:border-red-300 hover:text-red-600"
+          >
+            <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4m7 14 5-5-5-5m5 5H9" />
+            </svg>
+            <span>{t.logout}</span>
+          </button>
+        </form>
+      </div>
+
+      {flashMessage && (
+        <div class="mb-4 rounded-xl border border-green-300 bg-green-50 px-4 py-2.5 text-xs text-green-900">
+          {flashMessage}
+        </div>
+      )}
+
+      {actorRow.state !== "active" && (
+        <div class="mb-4 rounded-xl border border-red-300 bg-red-50 px-4 py-2.5 text-xs text-red-900">
+          {t.postingPausedStatus(actorRow.state)}
+        </div>
+      )}
+
+      {/* Followers summary */}
+      <section class="mb-3.5 rounded-xl border border-green-200/80 bg-white p-3.5 shadow-xs">
+        <h2 class="text-xs font-bold text-stone-600">{t.followersHeading}</h2>
+        <div class="mt-2 grid grid-cols-2 gap-2 text-center">
+          <div class="rounded-lg bg-green-50 p-2">
+            <div class="text-lg font-bold text-green-800">{followerStats.active}</div>
+            <div class="text-[11px] text-green-700/80">{t.followersActive}</div>
+          </div>
+          <div class="rounded-lg bg-stone-50 p-2">
+            <div class="text-lg font-bold text-stone-500">{followerStats.dead}</div>
+            <div class="text-[11px] text-stone-500">{t.followersDead}</div>
+          </div>
+        </div>
+      </section>
+
+      {/* Profile */}
+      <section class="mb-3.5 rounded-xl border border-green-200/80 bg-white p-3.5 shadow-xs">
+        <h2 class="text-xs font-bold text-stone-600">{t.profileHeading}</h2>
+        <form
+          method="post"
+          action="/admin/profile"
+          enctype="multipart/form-data"
+          class="mt-3 space-y-3"
+        >
+          <input type="hidden" name="csrf_token" value={csrfToken} />
+          <label class="block text-[11px] font-medium text-stone-500">
+            {t.displayName}
+            <input
+              type="text"
+              name="display_name"
+              value={actorRow.displayName}
+              required
+              maxLength={80}
+              class="mt-1 w-full rounded-xl border border-green-200 px-3 py-1.5 text-sm text-stone-700 focus:border-green-500 focus:outline-none"
+            />
+          </label>
+          <label class="block text-[11px] font-medium text-stone-500">
+            {t.bio}
+            <textarea
+              name="summary"
+              rows={3}
+              maxLength={500}
+              class="mt-1 w-full rounded-xl border border-green-200 px-3 py-1.5 text-sm text-stone-700 focus:border-green-500 focus:outline-none"
+            >
+              {actorRow.summary}
+            </textarea>
+          </label>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <label class="block text-[11px] font-medium text-stone-500">
+              {t.avatar}
+              <input
+                type="file"
+                name="avatar"
+                accept="image/jpeg,image/png,image/webp,image/avif,image/gif"
+                class="mt-1 block w-full text-xs"
+              />
+            </label>
+            <label class="block text-[11px] font-medium text-stone-500">
+              {t.headerImage}
+              <input
+                type="file"
+                name="header"
+                accept="image/jpeg,image/png,image/webp,image/avif,image/gif"
+                class="mt-1 block w-full text-xs"
+              />
+            </label>
+          </div>
+          <button
+            type="submit"
+            class="rounded-xl bg-green-500 px-4 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-green-600"
+          >
+            {t.save}
+          </button>
+        </form>
+      </section>
+
+      {/* Site settings */}
+      <section class="rounded-xl border border-green-200/80 bg-white p-3.5 shadow-xs">
+        <h2 class="text-xs font-bold text-stone-600">{t.siteSettingsHeading}</h2>
+        <form
+          method="post"
+          action="/admin/settings"
+          enctype="multipart/form-data"
+          class="mt-3 space-y-3"
+        >
+          <input type="hidden" name="csrf_token" value={csrfToken} />
+          <div class="grid gap-3 sm:grid-cols-2">
+            <label class="block text-[11px] font-medium text-stone-500">
+              {t.siteName}
+              <input
+                type="text"
+                name="site_name"
+                value={settings.siteName}
+                required
+                maxLength={60}
+                class="mt-1 w-full rounded-xl border border-green-200 px-3 py-1.5 text-sm text-stone-700 focus:border-green-500 focus:outline-none"
+              />
+            </label>
+            <label class="block text-[11px] font-medium text-stone-500">
+              {t.contactEmail}
+              <input
+                type="email"
+                name="contact_email"
+                value={settings.contactEmail}
+                class="mt-1 w-full rounded-xl border border-green-200 px-3 py-1.5 text-sm text-stone-700 focus:border-green-500 focus:outline-none"
+              />
+            </label>
+          </div>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <label class="block text-[11px] font-medium text-stone-500">
+              {t.siteDescription}
+              <input
+                type="text"
+                name="site_description"
+                value={settings.siteDescription}
+                maxLength={200}
+                class="mt-1 w-full rounded-xl border border-green-200 px-3 py-1.5 text-sm text-stone-700 focus:border-green-500 focus:outline-none"
+              />
+            </label>
+            <label class="block text-[11px] font-medium text-stone-500">
+              {t.defaultVisibility}
+              <select
+                name="default_visibility"
+                class="solilu-select mt-1 w-full cursor-pointer rounded-xl border border-green-200 bg-white py-1.5 text-sm text-stone-700 focus:border-green-500 focus:outline-none"
+              >
+                <option value="public" selected={settings.defaultVisibility !== "followers"}>
+                  {t.visibilityPublic}
+                </option>
+                <option value="followers" selected={settings.defaultVisibility === "followers"}>
+                  {t.visibilityFollowers}
+                </option>
+              </select>
+            </label>
+          </div>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <label class="block text-[11px] font-medium text-stone-500">
+              {t.language}
+              <select
+                name="locale"
+                class="solilu-select mt-1 w-full cursor-pointer rounded-xl border border-green-200 bg-white py-1.5 text-sm text-stone-700 focus:border-green-500 focus:outline-none"
+              >
+                {SUPPORTED_LOCALES.map((loc) => (
+                  <option key={loc.code} value={loc.code} selected={currentLocale === loc.code}>
+                    {loc.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label class="block text-[11px] font-medium text-stone-500">
+              {t.timezone}
+              <select
+                name="timezone"
+                class="solilu-select mt-1 w-full cursor-pointer rounded-xl border border-green-200 bg-white py-1.5 text-sm text-stone-700 focus:border-green-500 focus:outline-none"
+              >
+                {timezoneOptions.map((tz) => (
+                  <option key={tz} value={tz} selected={currentTimezone === tz}>
+                    {tz}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <label class="block text-[11px] font-medium text-stone-500">
+              {t.colorMode}
+              <select
+                id="input-color-mode"
+                name="color_mode"
+                class="solilu-select mt-1 w-full cursor-pointer rounded-xl border border-green-200 bg-white py-1.5 text-sm text-stone-700 focus:border-green-500 focus:outline-none"
+              >
+                <option value="system" selected={settings.colorMode !== "light" && settings.colorMode !== "dark"}>
+                  {t.colorModeSystem}
+                </option>
+                <option value="light" selected={settings.colorMode === "light"}>
+                  {t.colorModeLight}
+                </option>
+                <option value="dark" selected={settings.colorMode === "dark"}>
+                  {t.colorModeDark}
+                </option>
+              </select>
+            </label>
+            <div class="block text-[11px] font-medium text-stone-500">
+              <span>{t.themeColor}</span>
+              <div class="mt-1.5 flex flex-wrap items-center gap-2">
+                {t.themePresets.map((preset) => {
+                  const active = settings.themeColor.toLowerCase() === preset.hex;
+                  return (
+                    <button
+                      key={preset.hex}
+                      type="button"
+                      data-theme-preset={preset.hex}
+                      aria-label={preset.label}
+                      title={preset.label}
+                      style={`background-color: ${preset.hex}`}
+                      class={`h-7 w-7 cursor-pointer rounded-full border border-black/10 transition hover:scale-110 ${
+                        active ? "ring-2 ring-stone-700 ring-offset-2" : ""
+                      }`}
+                    />
+                  );
+                })}
+
+                <label
+                  id="btn-custom-theme-color"
+                  title={t.customColorLabel}
+                  class="relative inline-flex h-7 cursor-pointer items-center gap-1 rounded-full border border-stone-300 bg-white px-2.5 text-[11px] font-medium text-stone-600 transition hover:bg-stone-50"
+                >
+                  <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 3a9 9 0 1 0 0 18h1.5a2.5 2.5 0 0 0 0-5H13a1 1 0 0 1-1-1 1 1 0 0 1 1-1h2a6 6 0 0 0 6-6c0-2.76-4.03-5-9-5Z" />
+                    <circle cx="7.5" cy="10.5" r="1" fill="currentColor" />
+                    <circle cx="10.5" cy="7.5" r="1" fill="currentColor" />
+                    <circle cx="15.5" cy="8.5" r="1" fill="currentColor" />
+                  </svg>
+                  <span id="custom-theme-hex" class="font-mono text-[10px] leading-none">
+                    {settings.themeColor}
+                  </span>
+                  <span class="sr-only">{t.customColorLabel}</span>
+                  <input
+                    id="input-theme-color"
+                    type="color"
+                    name="theme_color"
+                    aria-label={t.customColorLabel}
+                    value={settings.themeColor}
+                    class="sr-only"
+                  />
+                </label>
+              </div>
+            </div>
+          </div>
+          <div class="block text-[11px] font-medium text-stone-500">
+            <span>{t.serverIcon}</span>
+            <div class="mt-1.5 flex items-center gap-3">
+              <img
+                src={settings.siteIconUrl || "/icons/solilu-mark.svg?v=31"}
+                alt=""
+                width="40"
+                height="40"
+                class={
+                  settings.siteIconUrl
+                    ? "h-10 w-10 shrink-0 rounded-xl border border-green-200 object-cover shadow-xs"
+                    : "h-10 w-10 shrink-0 rounded-xl border border-green-200 bg-white p-1.5"
+                }
+              />
+              <div class="min-w-0 flex-1 space-y-1.5">
+                <input
+                  type="file"
+                  name="site_icon"
+                  accept="image/jpeg,image/png,image/webp,image/avif,image/gif"
+                  class="block w-full text-xs text-stone-700"
+                />
+                {settings.siteIconUrl && (
+                  <label class="inline-flex items-center gap-1.5 text-xs font-normal text-stone-600">
+                    <input
+                      type="checkbox"
+                      name="reset_site_icon"
+                      value="1"
+                      class="shrink-0 accent-green-600"
+                    />
+                    <span>{t.resetToDefault}</span>
+                  </label>
+                )}
+              </div>
+            </div>
+          </div>
+          <label class="flex items-start gap-2 text-xs text-stone-700">
+            <input
+              type="checkbox"
+              name="show_sensitive_without_cw"
+              value="1"
+              checked={settings.showSensitiveWithoutCw}
+              class="mt-0.5 shrink-0 accent-green-600"
+            />
+            <span>{t.showSensitiveWithoutCwLabel}</span>
+          </label>
+          <button
+            type="submit"
+            class="rounded-xl bg-green-500 px-4 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-green-600"
+          >
+            {t.save}
+          </button>
+        </form>
+      </section>
+
+      {/* Legal pages (About / Terms & Privacy Policy) */}
+      <section class="mt-3.5 rounded-xl border border-green-200/80 bg-white p-3.5 shadow-xs">
+        <h2 class="text-xs font-bold text-stone-600">{t.legalHeading}</h2>
+        <form method="post" action="/admin/legal" class="mt-3 space-y-3">
+          <input type="hidden" name="csrf_token" value={csrfToken} />
+          <label class="block text-[11px] font-medium text-stone-500">
+            {t.aboutMarkdownLabel}
+            <textarea
+              name="about_markdown"
+              rows={5}
+              class="mt-1 w-full rounded-xl border border-green-200 px-3 py-1.5 font-mono text-xs text-stone-700 focus:border-green-500 focus:outline-none"
+            >
+              {settings.aboutMarkdown}
+            </textarea>
+          </label>
+          <label class="block text-[11px] font-medium text-stone-500">
+            {t.privacyMarkdownLabel}
+            <textarea
+              name="privacy_markdown"
+              rows={5}
+              class="mt-1 w-full rounded-xl border border-green-200 px-3 py-1.5 font-mono text-xs text-stone-700 focus:border-green-500 focus:outline-none"
+            >
+              {settings.privacyMarkdown}
+            </textarea>
+          </label>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="submit"
+              class="rounded-xl bg-green-500 px-4 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-green-600"
+            >
+              {t.save}
+            </button>
+            <button
+              type="submit"
+              formaction="/admin/legal/reset"
+              onclick={`return confirm(${JSON.stringify(t.confirmLoadDefaultLegal)})`}
+              class="rounded-xl border border-stone-200 bg-white px-3 py-1.5 text-xs text-stone-500 hover:border-stone-300 hover:text-stone-700"
+            >
+              {t.loadDefaultLegalButton}
+            </button>
+          </div>
+        </form>
+      </section>
+
+      {/* Advanced settings (collapsed by default): Fediverse consent, Passkey & Domain Blocklist */}
+      <details
+        open={openAdvanced}
+        class="group mt-3.5 rounded-xl border border-green-200/80 bg-white shadow-xs"
+      >
+        <summary class="flex cursor-pointer list-none items-center justify-between px-3.5 py-3 text-xs font-bold text-stone-600 hover:text-green-900 [&::-webkit-details-marker]:hidden">
+          <span class="inline-flex items-center gap-2">
+            <svg class="h-4 w-4 shrink-0 text-stone-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 3l7 4v5c0 5-3.5 8.5-7 9-3.5-.5-7-4-7-9V7l7-4z" />
+            </svg>
+            <span class="solilu-label">{t.advancedSettings}</span>
+          </span>
+          <svg
+            class="h-3.5 w-3.5 shrink-0 text-stone-400 transition-transform duration-150 group-open:rotate-180"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            aria-hidden="true"
+          >
+            <path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6" />
+          </svg>
+        </summary>
+
+        <div class="space-y-5 border-t border-green-100 p-4">
+          {/* Fediverse consent signals (discoverable / indexable) */}
+          <div>
+            <h2 class="text-xs font-bold text-stone-700">{t.federationHeading}</h2>
+            <form method="post" action="/admin/federation" class="mt-2.5 space-y-3">
+              <input type="hidden" name="csrf_token" value={csrfToken} />
+              <div class="flex flex-col gap-2.5 text-xs text-stone-700">
+                <label class="flex items-start gap-2">
+                  <input
+                    type="checkbox"
+                    name="discoverable"
+                    value="1"
+                    checked={actorRow.discoverable}
+                    class="mt-0.5 shrink-0 accent-green-600"
+                  />
+                  <span>{t.discoverableLabel}</span>
+                </label>
+                <label class="flex items-start gap-2">
+                  <input
+                    type="checkbox"
+                    name="indexable"
+                    value="1"
+                    checked={actorRow.indexable}
+                    class="mt-0.5 shrink-0 accent-green-600"
+                  />
+                  <span>{t.indexableLabel}</span>
+                </label>
+              </div>
+              <button
+                type="submit"
+                class="rounded-xl bg-green-500 px-4 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-green-600"
+              >
+                {t.save}
+              </button>
+            </form>
+          </div>
+
+          <hr class="border-green-100" />
+
+          {/* Passkeys */}
+          <div>
+            <h2 class="text-xs font-bold text-stone-700">{t.passkeyHeading}</h2>
+            <ul class="mt-2 divide-y divide-green-100 text-xs">
+              {registeredPasskeys.map((pk) => (
+                <li key={pk.id} class="flex items-center justify-between py-1.5">
+                  <span class="truncate font-medium text-stone-700">{pk.label}</span>
+                  {registeredPasskeys.length > 1 && (
+                    <form
+                      method="post"
+                      action="/admin/passkeys/delete"
+                      onsubmit={`return confirm(${JSON.stringify(t.confirmDeletePasskey)})`}
+                    >
+                      <input type="hidden" name="csrf_token" value={csrfToken} />
+                      <input type="hidden" name="passkey_id" value={pk.id} />
+                      <button
+                        type="submit"
+                        aria-label={t.delete}
+                        title={t.delete}
+                        class="inline-flex h-6 w-6 items-center justify-center rounded-lg text-stone-400 hover:bg-red-50 hover:text-red-600"
+                      >
+                        ×
+                      </button>
+                    </form>
+                  )}
+                </li>
+              ))}
+            </ul>
+            <div id="auth-status" class="mt-2 hidden rounded-xl p-2 text-xs" />
+            <div class="mt-2.5 flex gap-1.5">
+              <input
+                id="add-passkey-label"
+                type="text"
+                placeholder={t.deviceNamePlaceholder}
+                maxLength={60}
+                class="min-w-0 flex-1 rounded-xl border border-green-200 px-2.5 py-1.5 text-xs focus:border-green-500 focus:outline-none"
+              />
+              <button
+                id="btn-add-passkey"
+                type="button"
+                data-csrf-token={csrfToken}
+                class="shrink-0 rounded-xl bg-green-500 px-3 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-green-600"
+              >
+                {t.add}
+              </button>
+            </div>
+          </div>
+
+          <hr class="border-green-100" />
+
+          {/* Domain Blocklist */}
+          <div>
+            <h2 class="text-xs font-bold text-stone-700">{t.domainBlockHeading}</h2>
+            <form method="post" action="/admin/blocks" class="mt-2.5 flex flex-wrap gap-2">
+              <input type="hidden" name="csrf_token" value={csrfToken} />
+              <input
+                type="text"
+                name="domain"
+                required
+                placeholder="domain.example"
+                class="min-w-[140px] flex-1 rounded-xl border border-green-200 px-3 py-1.5 text-xs focus:border-green-500 focus:outline-none"
+              />
+              <input
+                type="text"
+                name="reason"
+                placeholder={t.memoPlaceholder}
+                class="min-w-[120px] flex-1 rounded-xl border border-green-200 px-3 py-1.5 text-xs focus:border-green-500 focus:outline-none"
+              />
+              <button
+                type="submit"
+                class="rounded-xl bg-green-500 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-green-600"
+              >
+                {t.add}
+              </button>
+            </form>
+            {blocked.length > 0 && (
+              <ul class="mt-2.5 divide-y divide-green-100 text-xs">
+                {blocked.map((b) => (
+                  <li key={b.domain} class="flex items-center justify-between py-1.5">
+                    <div class="min-w-0 truncate">
+                      <span class="font-mono font-semibold text-stone-700">{b.domain}</span>
+                      {b.reason && <span class="ml-2 text-stone-400">{b.reason}</span>}
+                    </div>
+                    <form method="post" action="/admin/blocks/delete">
+                      <input type="hidden" name="csrf_token" value={csrfToken} />
+                      <input type="hidden" name="domain" value={b.domain} />
+                      <button
+                        type="submit"
+                        aria-label={t.unblock}
+                        title={t.unblock}
+                        class="text-red-600 hover:underline"
+                      >
+                        {t.unblock}
+                      </button>
+                    </form>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+      </details>
+    </Layout>
+  );
+}
+
+export function AdminEditPostPage({
+  settings,
+  actorRow,
+  origin,
+  post,
+  returnTo = "/",
+  csrfToken,
+}: {
+  settings: SiteSettingsRow;
+  actorRow?: ActorRow | null;
+  origin: string;
+  post: PostWithAttachments;
+  returnTo?: string;
+  csrfToken: string;
+}) {
+  const t = getMessages(settings.locale);
+  return (
+    <Layout
+      title={t.editTitle}
+      settings={settings}
+      actorRow={actorRow}
+      origin={origin}
+      isAdmin
+      activeNav="compose"
+    >
+      <div class="mb-4">
+        <a
+          href={returnTo}
+          class="inline-flex items-center gap-1 rounded-full border border-green-200/80 bg-white px-3 py-1 text-xs font-medium text-stone-600 hover:text-green-800"
+        >
+          {t.back}
+        </a>
+      </div>
+      {actorRow && actorRow.state !== "active" && (
+        <div class="mb-4 rounded-xl border border-red-300 bg-red-50 px-4 py-2.5 text-xs text-red-900">
+          {t.postingPausedStatus(actorRow.state)}
+        </div>
+      )}
+      <section class="rounded-xl border border-green-200/80 bg-white p-4 shadow-xs">
+        <form method="post" action={`/admin/posts/${post.id}/edit`} class="space-y-2.5">
+          <input type="hidden" name="csrf_token" value={csrfToken} />
+          <input type="hidden" name="return_to" value={returnTo} />
+          <input
+            type="text"
+            name="cw_summary"
+            value={post.cwSummary ?? ""}
+            placeholder={t.cwPlaceholder}
+            aria-label="CW"
+            maxLength={200}
+            class="w-full rounded-xl border border-green-200 px-3 py-1.5 text-xs text-stone-700 focus:border-green-500 focus:outline-none"
+          />
+          <textarea
+            name="content_markdown"
+            rows={5}
+            aria-label={t.contentAriaLabel}
+            class="w-full rounded-xl border border-green-200 px-3 py-2 text-[13.5px] text-stone-700 focus:border-green-500 focus:outline-none"
+          >
+            {post.contentMarkdown}
+          </textarea>
+          <div class="flex items-center justify-between pt-1">
+            <label class="flex items-center gap-1.5 text-xs text-stone-600">
+              <input
+                type="checkbox"
+                name="is_sensitive"
+                value="1"
+                checked={post.isSensitive}
+                class="accent-green-600"
+              />
+              {t.sensitive}
+            </label>
+            <button
+              type="submit"
+              class="rounded-xl bg-green-500 px-5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-green-600"
+            >
+              {t.updateButton}
+            </button>
+          </div>
+        </form>
+      </section>
+    </Layout>
+  );
+}

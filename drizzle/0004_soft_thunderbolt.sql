@@ -1,0 +1,1 @@
+ALTER TABLE "site_settings" ADD COLUMN "color_by_visibility" boolean DEFAULT true NOT NULL;

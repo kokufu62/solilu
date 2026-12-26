@@ -1,0 +1,396 @@
+import { raw } from "hono/html";
+import type { PostWithAttachments } from "../../ap/posts.js";
+import type { ActorRow } from "../../db/schema.js";
+import {
+  formatDateTimeForLocale,
+  getMessages,
+  normalizeLocale,
+  type SupportedLocale,
+} from "../../i18n/index.js";
+
+export function formatDateTime(
+  date: Date,
+  locale: SupportedLocale = "ja",
+  timezone = "Asia/Tokyo",
+): string {
+  return formatDateTimeForLocale(date, locale, timezone);
+}
+
+export function FollowModal({
+  actorRow,
+  origin,
+  locale = "ja",
+}: {
+  actorRow: ActorRow;
+  origin: string;
+  locale?: string;
+}) {
+  const t = getMessages(locale);
+  const domain = new URL(origin).host;
+  const handle = `@${actorRow.username}@${domain}`;
+
+  return (
+    <dialog
+      id="solilu-follow-modal"
+      class="m-auto w-full max-w-sm rounded-2xl border border-green-200 bg-white p-4 text-stone-700 shadow-2xl"
+    >
+      <div class="flex items-center justify-between">
+        <h2 class="text-xs font-bold text-stone-700">{t.follow}</h2>
+        <button
+          type="button"
+          data-close-dialog="solilu-follow-modal"
+          aria-label={t.close}
+          class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-stone-400 hover:bg-stone-100 hover:text-stone-700"
+        >
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+      <p class="mt-2 text-xs text-stone-500">{t.followHelp}</p>
+      <div class="mt-3 flex items-center justify-between gap-2 rounded-xl border border-green-200 bg-green-50/60 px-3 py-2">
+        <code class="truncate font-mono text-xs text-green-950">{handle}</code>
+        <button
+          type="button"
+          data-copy-handle={handle}
+          aria-label={t.copyHandleAriaLabel}
+          title={t.copy}
+          class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-green-500 text-white hover:bg-green-600"
+        >
+          <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="9" y="9" width="13" height="13" rx="2" />
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+          </svg>
+        </button>
+      </div>
+    </dialog>
+  );
+}
+
+export function ProfileCard({
+  actorRow,
+  origin,
+  locale = "ja",
+}: {
+  actorRow: ActorRow;
+  origin: string;
+  locale?: string;
+}) {
+  const t = getMessages(locale);
+  const domain = new URL(origin).host;
+  const handle = `@${actorRow.username}@${domain}`;
+
+  return (
+    <section class="overflow-hidden rounded-2xl border border-green-200/80 bg-white shadow-xs">
+      {actorRow.headerUrl ? (
+        <img src={actorRow.headerUrl} alt="" class="h-20 w-full object-cover" />
+      ) : (
+        <div
+          aria-hidden="true"
+          class="h-8 w-full bg-gradient-to-r from-green-300 via-green-200 to-green-100"
+        />
+      )}
+
+      <div class="p-3">
+        <div class="flex flex-col gap-2.5">
+          <div class="flex items-center gap-2.5">
+            {actorRow.avatarUrl ? (
+              <img
+                src={actorRow.avatarUrl}
+                alt={actorRow.displayName}
+                class="h-10 w-10 shrink-0 rounded-full border-2 border-white object-cover shadow-xs"
+              />
+            ) : (
+              <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border-2 border-white bg-green-100 text-xs font-bold text-green-800 shadow-xs">
+                {actorRow.displayName.slice(0, 1).toUpperCase()}
+              </div>
+            )}
+            <div class="min-w-0 flex-1">
+              <div class="truncate text-[13px] font-bold text-stone-700">
+                {actorRow.displayName}
+              </div>
+              <div class="mt-0.5 flex items-center gap-1">
+                <p class="truncate font-mono text-[10.5px] text-stone-500">{handle}</p>
+                <button
+                  type="button"
+                  data-copy-handle={handle}
+                  aria-label={t.copyHandleAriaLabel}
+                  title={t.copy}
+                  class="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-stone-400 hover:bg-green-50 hover:text-green-700"
+                >
+                  <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <rect x="9" y="9" width="13" height="13" rx="2" />
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {actorRow.summary && (
+            <p class="whitespace-pre-wrap text-[11.5px] leading-relaxed text-stone-600">
+              {actorRow.summary}
+            </p>
+          )}
+
+          <button
+            type="button"
+            data-open-dialog="solilu-follow-modal"
+            class="w-full rounded-xl bg-green-500 px-3 py-1.5 text-[11.5px] font-semibold text-white shadow-xs transition hover:bg-green-600"
+          >
+            {t.follow}
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+export function PostCard({
+  post,
+  actorRow: _actorRow,
+  origin: _origin,
+  locale = "ja",
+  timezone = "Asia/Tokyo",
+  isAdmin = false,
+  csrfToken,
+  returnTo = "/",
+  highlight = false,
+  showThreadConnector = false,
+  showSensitiveWithoutCw = false,
+}: {
+  post: PostWithAttachments;
+  actorRow: ActorRow;
+  origin: string;
+  locale?: string;
+  timezone?: string;
+  isAdmin?: boolean;
+  csrfToken?: string;
+  returnTo?: string;
+  highlight?: boolean;
+  showThreadConnector?: boolean;
+  showSensitiveWithoutCw?: boolean;
+}) {
+  const safeLocale = normalizeLocale(locale);
+  const t = getMessages(safeLocale);
+  const hasCwText = Boolean(post.cwSummary && post.cwSummary.trim().length > 0);
+  const shouldFold = hasCwText || (post.isSensitive && !showSensitiveWithoutCw);
+  const cwLabel = hasCwText ? post.cwSummary!.trim() : "CW";
+
+  const bodyBlock = (
+    <div>
+      <div class="prose-solilu text-[13.5px] text-stone-700">{raw(post.contentHtml)}</div>
+      {post.attachments.length > 0 && (
+        <div
+          class={`mt-2 grid gap-1.5 ${post.attachments.length === 1 ? "grid-cols-1" : "grid-cols-2"}`}
+        >
+          {post.attachments.map((att, idx) => (
+            <figure
+              key={att.id}
+              class={`relative overflow-hidden rounded-xl border border-green-100 bg-green-50/30 ${
+                post.attachments.length === 3 && idx === 0 ? "col-span-2" : ""
+              }`}
+            >
+              <button
+                type="button"
+                data-lightbox-src={att.publicUrl}
+                data-lightbox-alt={att.altText}
+                class="block w-full cursor-zoom-in text-left"
+              >
+                <img
+                  src={att.publicUrl}
+                  alt={att.altText}
+                  width={att.width}
+                  height={att.height}
+                  loading="lazy"
+                  class={
+                    post.attachments.length === 1
+                      ? "max-h-96 w-full object-cover"
+                      : "h-48 w-full object-cover sm:h-56"
+                  }
+                />
+                {att.altText && (
+                  <span
+                    title={att.altText}
+                    class="absolute bottom-2 left-2 rounded bg-stone-950/70 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-white"
+                  >
+                    ALT
+                  </span>
+                )}
+              </button>
+            </figure>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <article
+      class={`relative rounded-xl border px-3.5 pt-3 pb-1.5 shadow-xs transition sm:px-4 sm:pt-3.5 sm:pb-2 ${
+        highlight
+          ? "border-green-400 bg-green-50/50 ring-1 ring-green-200"
+          : "border-green-200/70 bg-white hover:border-green-300"
+      }`}
+    >
+      {showThreadConnector && (
+        <div
+          aria-hidden="true"
+          class="absolute left-6 top-full h-2.5 w-0.5 bg-green-300"
+        />
+      )}
+
+      {post.inReplyToPostId && (
+        <div class="mb-1.5 flex">
+          <a
+            href={`/posts/${post.id}`}
+            title={t.thread}
+            class="inline-flex items-center gap-1 text-[11px] leading-none text-green-700 hover:underline"
+          >
+            <svg class="h-3 w-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 14 4 9l5-5" />
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v5.5" />
+            </svg>
+            <span>{t.thread}</span>
+          </a>
+        </div>
+      )}
+
+      {shouldFold ? (
+        <details>
+          <summary class="cursor-pointer select-none text-[13px] font-medium text-stone-600 hover:text-green-700">
+            {cwLabel}
+          </summary>
+          <div class="mt-2">{bodyBlock}</div>
+        </details>
+      ) : (
+        bodyBlock
+      )}
+
+      {/* Minimal post footer: timestamp + status icons on left, reply icon & menu icon on right */}
+      <footer class="mt-2 flex min-h-5 items-center justify-between gap-2 border-t border-green-100/80 pt-1 text-[11px] leading-none text-stone-400">
+        <a
+          href={`/posts/${post.id}`}
+          class="inline-flex items-center gap-1.5 hover:text-green-700"
+        >
+          <time dateTime={post.publishedAt.toISOString()} class="solilu-time">
+            {formatDateTime(post.publishedAt, safeLocale, timezone)}
+          </time>
+          {post.visibility === "followers" && (
+            <svg
+              aria-label={t.followersOnly}
+              class="h-3.5 w-3.5 shrink-0"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <title>{t.followersOnly}</title>
+              <rect x="4" y="11" width="16" height="10" rx="2" />
+              <path stroke-linecap="round" stroke-linejoin="round" d="M8 11V7a4 4 0 1 1 8 0v4" />
+            </svg>
+          )}
+          {post.isSensitive && (
+            <svg
+              aria-label={t.sensitive}
+              class="h-3.5 w-3.5 shrink-0"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <title>{t.sensitive}</title>
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                d="M3 3l18 18M10.58 10.58a2 2 0 1 0 2.83 2.83M9.88 5.09A9.77 9.77 0 0 1 12 5c5 0 9 4 10 7a11.7 11.7 0 0 1-2.16 3.19M6.61 6.61A11.8 11.8 0 0 0 2 12c1 3 5 7 10 7 1.61 0 3.13-.39 4.46-1.08"
+              />
+            </svg>
+          )}
+          {post.updatedAt && (
+            <svg
+              aria-label={t.edited}
+              class="h-3.5 w-3.5 shrink-0"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <title>{t.edited}</title>
+              <path stroke-linecap="round" stroke-linejoin="round" d="M16.862 3.487a2.1 2.1 0 1 1 2.97 2.97L7.5 18.79l-4 1 1-4L16.862 3.487z" />
+            </svg>
+          )}
+        </a>
+
+        {isAdmin && csrfToken && (
+          <div class="-mr-1 flex items-center gap-0.5">
+            <a
+              href={`/admin/compose?replyTo=${encodeURIComponent(post.id)}&returnTo=${encodeURIComponent(returnTo)}`}
+              aria-label={t.replyToThread}
+              title={t.replyToThread}
+              class="inline-flex h-6 w-6 items-center justify-center rounded-md text-stone-400 transition hover:bg-green-50 hover:text-green-700"
+            >
+              <svg
+                class="h-3.5 w-3.5"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              >
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 14 4 9l5-5" />
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v5.5"
+                />
+              </svg>
+            </a>
+
+            <details data-post-menu class="relative">
+              <summary
+                aria-label={t.menu}
+                title={t.menu}
+                class="flex h-6 w-6 cursor-pointer list-none items-center justify-center rounded-md text-stone-400 transition hover:bg-green-50 hover:text-green-700 [&::-webkit-details-marker]:hidden"
+              >
+                <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor">
+                  <circle cx="5" cy="12" r="1.8" />
+                  <circle cx="12" cy="12" r="1.8" />
+                  <circle cx="19" cy="12" r="1.8" />
+                </svg>
+              </summary>
+
+              <div class="absolute right-0 bottom-full z-20 mb-1.5 w-32 overflow-hidden rounded-xl border border-green-200 bg-white py-1 text-xs shadow-lg">
+                <a
+                  href={`/posts/${post.id}`}
+                  class="flex items-center gap-2 px-3 py-2 text-stone-700 hover:bg-green-50 hover:text-green-900"
+                >
+                  {t.thread}
+                </a>
+                <a
+                  href={`/admin/posts/${post.id}/edit?returnTo=${encodeURIComponent(returnTo)}`}
+                  class="flex items-center gap-2 px-3 py-2 text-stone-700 hover:bg-green-50 hover:text-green-900"
+                >
+                  {t.edit}
+                </a>
+                <form
+                  method="post"
+                  action={`/admin/posts/${post.id}/delete`}
+                  onsubmit={`return confirm(${JSON.stringify(t.confirmDeletePost)})`}
+                >
+                  <input type="hidden" name="csrf_token" value={csrfToken} />
+                  <input type="hidden" name="return_to" value={returnTo} />
+                  <button
+                    type="submit"
+                    class="flex w-full items-center gap-2 px-3 py-2 text-left text-red-600 hover:bg-red-50"
+                  >
+                    {t.delete}
+                  </button>
+                </form>
+              </div>
+            </details>
+          </div>
+        )}
+      </footer>
+    </article>
+  );
+}

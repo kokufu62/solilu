@@ -1,0 +1,187 @@
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import fs from "node:fs/promises";
+import { describe, expect, it } from "vitest";
+import { LocalMediaStorage } from "../src/media/storage.js";
+import {
+  decryptSecret,
+  encryptSecret,
+  generateActorKeyPairPem,
+  importActorKeyPairFromPem,
+} from "../src/security/crypto.js";
+import { getClientIp } from "../src/security/rate-limit.js";
+import { extractHashtags, renderMarkdownToSafeHtml } from "../src/security/sanitize.js";
+import {
+  createSafeFetch,
+  isBlockedIp,
+  SsrfBlockedError,
+  validateRemoteUrl,
+} from "../src/security/ssrf.js";
+import { sanitizeReturnTo } from "../src/web/routes/admin.js";
+
+describe("Security: SSRF & DNS rebinding protection", () => {
+  it("blocks RFC 1918, loopback, link-local, GCP metadata, and IPv6 private addresses", () => {
+    const blocked = [
+      "127.0.0.1",
+      "127.255.255.254",
+      "10.0.0.1",
+      "172.16.0.1",
+      "172.31.255.255",
+      "192.168.1.1",
+      "169.254.169.254", // GCP metadata IP
+      "0.0.0.0",
+      "100.64.0.1",
+      "::1",
+      "::",
+      "fc00::1",
+      "fd12:3456::1",
+      "fe80::1",
+      "::ffff:127.0.0.1",
+      "::ffff:169.254.169.254",
+      "::ffff:10.0.0.5",
+    ];
+    for (const ip of blocked) {
+      expect(isBlockedIp(ip), `Expected ${ip} to be blocked`).toBe(true);
+    }
+  });
+
+  it("allows valid public IPv4 and IPv6 addresses", () => {
+    expect(isBlockedIp("93.184.216.34")).toBe(false);
+    expect(isBlockedIp("1.1.1.1")).toBe(false);
+    expect(isBlockedIp("2606:2800:220:1:248:1893:25c8:1946")).toBe(false);
+  });
+
+  it("rejects non-HTTPS URLs, metadata hostnames, and DNS resolving to private IPs", async () => {
+    await expect(validateRemoteUrl("http://example.com/actor")).rejects.toThrow(
+      SsrfBlockedError,
+    );
+    await expect(
+      validateRemoteUrl("https://metadata.google.internal/computeMetadata/v1/"),
+    ).rejects.toThrow(SsrfBlockedError);
+    await expect(validateRemoteUrl("https://user:pass@example.com/")).rejects.toThrow(
+      SsrfBlockedError,
+    );
+    await expect(
+      validateRemoteUrl("https://rebind.example/actor", {
+        lookupFn: async () => [{ address: "169.254.169.254", family: 4 }],
+      }),
+    ).rejects.toThrow(SsrfBlockedError);
+
+    const safe = await validateRemoteUrl("https://mastodon.example/users/bob", {
+      lookupFn: async () => [{ address: "93.184.216.34", family: 4 }],
+    });
+    expect(safe.address).toBe("93.184.216.34");
+    expect(safe.family).toBe(4);
+  });
+});
+
+describe("Security: Actor private key encryption & WebCrypto import", () => {
+  const masterKey = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+  it("encrypts and decrypts secrets with AES-256-GCM", () => {
+    const secret = "-----BEGIN PRIVATE KEY-----\nsuper-secret\n-----END PRIVATE KEY-----";
+    const encrypted = encryptSecret(secret, masterKey);
+    expect(encrypted.encryptedPrivateKey).not.toContain("super-secret");
+    expect(decryptSecret(encrypted, masterKey)).toBe(secret);
+  });
+
+  it("generates and re-imports RSA-2048 and Ed25519 key pairs", async () => {
+    const rsa = await generateActorKeyPairPem("RSASSA-PKCS1-v1_5");
+    const rsaPair = await importActorKeyPairFromPem(
+      rsa.algorithm,
+      rsa.publicKeyPem,
+      rsa.privateKeyPem,
+    );
+    expect(rsaPair.privateKey.type).toBe("private");
+    expect(rsaPair.publicKey.type).toBe("public");
+
+    const ed = await generateActorKeyPairPem("Ed25519");
+    const edPair = await importActorKeyPairFromPem(
+      ed.algorithm,
+      ed.publicKeyPem,
+      ed.privateKeyPem,
+    );
+    expect(edPair.privateKey.algorithm.name).toBe("Ed25519");
+  });
+});
+
+describe("Security: Markdown rendering, hashtag extraction & XSS sanitization", () => {
+  it("strips XSS vectors and remote img tags while linking hashtags safely", () => {
+    const md = `Hello #Solilu #日本語テスト!\n\n<script>alert(1)</script><img src="https://evil.example/a.png" onerror="alert(2)">\n\n[click](javascript:alert(3))`;
+    const tags = extractHashtags(md);
+    expect(tags).toEqual(["solilu", "日本語テスト"]);
+
+    const html = renderMarkdownToSafeHtml(md, "https://solilu.example");
+    expect(html).not.toContain("<script");
+    expect(html).not.toContain("onerror");
+    expect(html).not.toContain("javascript:");
+    expect(html).not.toContain("<img");
+    expect(html).toContain('rel="tag"');
+    expect(html).toContain("https://solilu.example/tags/solilu");
+  });
+});
+
+describe("Security: Hardening regressions (Node 22 safeFetch, path traversal, returnTo, rate-limit IP)", () => {
+  it("createSafeFetch works on Node 22+ with custom pinned lookup", async () => {
+    const server = http.createServer((_req, res) => {
+      res.writeHead(200, { "Content-Type": "text/plain" });
+      res.end("ok-from-pinned-ip");
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+    const addr = server.address();
+    const port = typeof addr === "object" && addr ? addr.port : 0;
+
+    try {
+      const safeFetch = createSafeFetch({ allowPrivateAddress: true, timeoutMs: 5000 });
+      const res = await safeFetch(`http://127.0.0.1:${port}/test`);
+      expect(res.status).toBe(200);
+      expect(await res.text()).toBe("ok-from-pinned-ip");
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it("blocks path traversal and sibling-prefix escapes in LocalMediaStorage", async () => {
+    const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), "solilu-media-test-"));
+    const mediaDir = path.join(tmpRoot, "media");
+    const siblingDir = path.join(tmpRoot, "media-secret");
+    await fs.mkdir(mediaDir, { recursive: true });
+    await fs.mkdir(siblingDir, { recursive: true });
+    await fs.writeFile(path.join(siblingDir, "secret.txt"), "top-secret");
+
+    try {
+      const storage = new LocalMediaStorage(mediaDir, "https://solilu.example");
+      expect(await storage.getLocalFile("..../etc/passwd")).toBeNull();
+      expect(await storage.getLocalFile("../media-secret/secret.txt")).toBeNull();
+      expect(await storage.getLocalFile("posts/../../media-secret/secret.txt")).toBeNull();
+      await expect(storage.put("../escape.txt", Buffer.from("x"), "text/plain")).rejects.toThrow();
+
+      const stored = await storage.put("posts/ok.webp", Buffer.from("img"), "image/webp");
+      expect(stored.storagePath).toBe("posts/ok.webp");
+      expect((await storage.getLocalFile("posts/ok.webp"))?.toString()).toBe("img");
+      await storage.delete("posts/ok.webp");
+      expect(await storage.getLocalFile("posts/ok.webp")).toBeNull();
+    } finally {
+      await fs.rm(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects control-character open redirects in sanitizeReturnTo", () => {
+    expect(sanitizeReturnTo("/posts/123?foo=1")).toBe("/posts/123?foo=1");
+    expect(sanitizeReturnTo("/\t/evil.example")).toBe("/");
+    expect(sanitizeReturnTo("/\r\nLocation: https://evil.example")).toBe("/");
+    expect(sanitizeReturnTo("//evil.example")).toBe("/");
+    expect(sanitizeReturnTo("/\\evil.example")).toBe("/");
+    expect(sanitizeReturnTo("https://evil.example")).toBe("/");
+  });
+
+  it("ignores spoofed X-Real-IP when trustProxy=false and uses rightmost X-Forwarded-For when trustProxy=true", () => {
+    const headers = new Headers({
+      "x-real-ip": "1.2.3.4",
+      "x-forwarded-for": "9.9.9.9, 203.0.113.5",
+    });
+    expect(getClientIp(headers, false, "198.51.100.1")).toBe("198.51.100.1");
+    expect(getClientIp(headers, true, "198.51.100.1")).toBe("203.0.113.5");
+  });
+});

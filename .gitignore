@@ -1,0 +1,11 @@
+node_modules/
+dist/
+data/
+public/styles.css
+public/assets/
+.env
+.env.local
+.env.*.local
+coverage/
+*.log
+.DS_Store

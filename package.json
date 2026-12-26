@@ -1,0 +1,72 @@
+{
+  "name": "solilu",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Solo-author ActivityPub microblogging application with PWA",
+  "license": "MIT",
+  "type": "module",
+  "packageManager": "pnpm@10.15.1",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc && pnpm run build:assets",
+    "build:assets": "pnpm run build:css && pnpm run build:client",
+    "build:css": "tailwindcss -i src/web/styles/input.css -o public/styles.css --minify",
+    "build:client": "esbuild src/web/client/public-client.ts src/web/client/admin-client.ts --bundle --minify --format=iife --outdir=public/assets",
+    "start": "node dist/index.js",
+    "cli": "tsx src/cli/index.ts",
+    "cli:prod": "node dist/cli/index.js",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "tsx src/db/migrate.ts",
+    "db:migrate:prod": "node dist/db/migrate.js",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit",
+    "check:licenses": "node scripts/check-licenses.mjs"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "sharp",
+      "esbuild"
+    ]
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "@fedify/fedify": "^2.4.7",
+    "@fedify/hono": "^2.4.7",
+    "@fedify/postgres": "^2.4.7",
+    "@google-cloud/storage": "^9.1.0",
+    "@google-cloud/tasks": "^7.4.1",
+    "@hono/node-server": "^2.2.0",
+    "@logtape/logtape": "^2.4.3",
+    "@simplewebauthn/browser": "^14.2.0",
+    "@simplewebauthn/server": "^14.2.1",
+    "blurhash": "^2.0.5",
+    "dotenv": "^18.0.10",
+    "drizzle-orm": "^0.45.4",
+    "google-auth-library": "^11.4.1",
+    "hono": "^4.13.28",
+    "marked": "^18.4.4",
+    "pg": "^8.23.1",
+    "postgres": "^3.4.11",
+    "sanitize-html": "^2.19.0",
+    "sharp": "^0.35.6",
+    "temporal-polyfill": "^1.0.9",
+    "uuidv7": "^1.2.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "^4.3.5",
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "@types/sanitize-html": "^2.16.2",
+    "drizzle-kit": "^0.31.11",
+    "esbuild": "^0.28.2",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}
