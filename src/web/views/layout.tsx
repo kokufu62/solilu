@@ -1,0 +1,442 @@
+import { raw } from "hono/html";
+import type { Child } from "hono/jsx";
+import type { ActorRow, SiteSettingsRow } from "../../db/schema.js";
+import { getMessages, normalizeLocale } from "../../i18n/index.js";
+import { FollowModal, ProfileCard } from "./components.js";
+
+export type ActiveNav = "timeline" | "compose" | "admin" | "about" | "privacy" | "other";
+
+export interface MenuFilterState {
+  q: string;
+  from: string;
+  to: string;
+  sort: "desc" | "asc";
+}
+
+export interface LayoutProps {
+  title: string;
+  settings: SiteSettingsRow;
+  actorRow?: ActorRow | null;
+  origin?: string;
+  isAdmin?: boolean;
+  includeAdminScript?: boolean;
+  activeNav?: ActiveNav;
+  filter?: MenuFilterState;
+  searchAction?: string;
+  children: Child;
+}
+
+export function Layout({
+  title,
+  settings,
+  actorRow,
+  origin,
+  isAdmin = false,
+  includeAdminScript = false,
+  activeNav = "other",
+  filter = { q: "", from: "", to: "", sort: "desc" },
+  searchAction = "/",
+  children,
+}: LayoutProps) {
+  const locale = normalizeLocale(settings.locale);
+  const t = getMessages(locale);
+  const fullTitle = title === settings.siteName ? title : `${title} — ${settings.siteName}`;
+  const rawColor = (settings.themeColor ?? "").trim();
+  const themeColor = /^#[0-9a-fA-F]{6}$/.test(rawColor) ? rawColor : "#22c55e";
+  const colorMode =
+    settings.colorMode === "dark" || settings.colorMode === "light"
+      ? settings.colorMode
+      : "system";
+  const hasCustomIcon = Boolean(settings.siteIconUrl);
+  const brandIconUrl = settings.siteIconUrl || "/icons/solilu-mark.svg?v=31";
+  const appleTouchIconUrl = settings.siteIconUrl || "/icons/icon-192.png?v=31";
+  const showFab = isAdmin && activeNav !== "compose";
+  const hasAdvancedFilter = Boolean(filter.from || filter.to || filter.sort === "asc");
+  const hasAnyFilter = Boolean(filter.q || hasAdvancedFilter);
+
+  const navLinkClass = (key: ActiveNav) =>
+    activeNav === key
+      ? "flex items-center gap-2 rounded-lg bg-green-100/90 px-2.5 py-1.5 text-[13px] font-semibold text-green-900"
+      : "flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-stone-600 transition hover:bg-green-50 hover:text-green-900";
+
+  const menuContent = (
+    <div class="flex flex-col gap-2.5">
+      {/* Brand identity */}
+      <div class="rounded-2xl border border-green-200/80 bg-white p-3 shadow-xs">
+        <a href="/" class="group flex items-center gap-2.5">
+          <img
+            src={brandIconUrl}
+            alt=""
+            width="36"
+            height="36"
+            class={
+              hasCustomIcon
+                ? "h-9 w-9 shrink-0 rounded-xl object-cover shadow-xs"
+                : "h-8 w-8 shrink-0"
+            }
+          />
+          <div class="min-w-0">
+            <div class="truncate text-sm font-bold tracking-tight text-stone-700 group-hover:text-green-700">
+              {settings.siteName}
+            </div>
+            <div class="truncate text-[11px] text-stone-500">{settings.siteDescription}</div>
+          </div>
+        </a>
+      </div>
+
+      {/* Search, date-range filter, and asc/desc sort inside right menu */}
+      <section class="rounded-2xl border border-green-200/80 bg-white p-2.5 shadow-xs">
+        <form method="get" action={searchAction} class="space-y-1.5">
+          <div class="flex gap-1.5">
+            <input
+              type="search"
+              name="q"
+              value={filter.q}
+              placeholder={t.searchPlaceholder}
+              aria-label={t.searchAriaLabel}
+              maxLength={200}
+              class="min-w-0 flex-1 rounded-lg border border-green-200 bg-green-50/30 px-2.5 py-1 text-xs text-stone-700 placeholder:text-stone-400 focus:border-green-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-green-200"
+            />
+            <button
+              type="submit"
+              aria-label={t.searchPlaceholder}
+              title={t.searchPlaceholder}
+              class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-green-500 text-white shadow-xs hover:bg-green-600"
+            >
+              <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <circle cx="11" cy="11" r="7" />
+                <path stroke-linecap="round" d="m20 20-3.5-3.5" />
+              </svg>
+            </button>
+          </div>
+
+          <details open={hasAdvancedFilter} class="group">
+            <summary class="flex cursor-pointer list-none items-center justify-between py-0.5 text-[11px] font-medium text-stone-500 hover:text-green-800 [&::-webkit-details-marker]:hidden">
+              <span class="inline-flex items-center gap-1.5">
+                <svg
+                  class="h-3.5 w-3.5 shrink-0"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  aria-hidden="true"
+                >
+                  <rect x="3" y="4" width="18" height="16" rx="2" />
+                  <path stroke-linecap="round" d="M16 2.5v3M8 2.5v3M3 9.5h18" />
+                </svg>
+                <span class="solilu-label">{t.dateRange}</span>
+              </span>
+              <svg
+                class="h-3.5 w-3.5 shrink-0 text-stone-400 transition-transform duration-150 group-open:rotate-180"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                aria-hidden="true"
+              >
+                <path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6" />
+              </svg>
+            </summary>
+
+            <div class="mt-2.5 space-y-2">
+              <div class="grid grid-cols-2 gap-1.5">
+                <label class="block text-[10px] font-medium text-stone-500">
+                  {t.startDate}
+                  <input
+                    type="date"
+                    name="from"
+                    value={filter.from}
+                    class="mt-0.5 w-full rounded-lg border border-green-200 bg-white px-2 py-1 text-[11px] text-stone-700 focus:border-green-500 focus:outline-none"
+                  />
+                </label>
+
+                <label class="block text-[10px] font-medium text-stone-500">
+                  {t.endDate}
+                  <input
+                    type="date"
+                    name="to"
+                    value={filter.to}
+                    class="mt-0.5 w-full rounded-lg border border-green-200 bg-white px-2 py-1 text-[11px] text-stone-700 focus:border-green-500 focus:outline-none"
+                  />
+                </label>
+              </div>
+
+              <div class="flex items-center gap-1.5">
+                <select
+                  name="sort"
+                  aria-label={t.sortAriaLabel}
+                  class="solilu-select min-w-0 flex-1 cursor-pointer rounded-lg border border-green-200 bg-white py-1 text-xs text-stone-700 focus:border-green-500 focus:outline-none"
+                >
+                  <option value="desc" selected={filter.sort === "desc"}>
+                    {t.sortNewest}
+                  </option>
+                  <option value="asc" selected={filter.sort === "asc"}>
+                    {t.sortOldest}
+                  </option>
+                </select>
+                {hasAnyFilter && (
+                  <a
+                    href={searchAction}
+                    aria-label={t.clearFiltersAriaLabel}
+                    title={t.clear}
+                    class="inline-flex h-7 w-7 items-center justify-center rounded-lg text-stone-400 hover:bg-stone-100 hover:text-stone-700"
+                  >
+                    <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" />
+                    </svg>
+                  </a>
+                )}
+                <button
+                  type="submit"
+                  class="rounded-lg border border-green-300 bg-green-50 px-2.5 py-1 text-xs font-semibold text-green-900 hover:bg-green-100"
+                >
+                  {t.apply}
+                </button>
+              </div>
+            </div>
+          </details>
+        </form>
+      </section>
+
+      {/* Operator Profile Card */}
+      {actorRow && origin && <ProfileCard actorRow={actorRow} origin={origin} locale={locale} />}
+
+      {/* Navigation & Admin links */}
+      <nav
+        aria-label={t.siteMenu}
+        class="rounded-2xl border border-green-200/80 bg-white p-2 shadow-xs"
+      >
+        <div class="flex flex-col gap-0.5">
+          <a href="/" class={navLinkClass("timeline")}>
+            <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 10.5 12 3l9 7.5M5.25 9.75V20a1 1 0 0 0 1 1h11.5a1 1 0 0 0 1-1V9.75" />
+            </svg>
+            <span>{t.timeline}</span>
+          </a>
+
+          {isAdmin ? (
+            <>
+              <a href="/admin/compose" class={navLinkClass("compose")}>
+                <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M16.862 3.487a2.1 2.1 0 1 1 2.97 2.97L7.5 18.79l-4 1 1-4L16.862 3.487z" />
+                </svg>
+                <span>{t.composeNav}</span>
+              </a>
+              <a href="/admin" class={navLinkClass("admin")}>
+                <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317a1.724 1.724 0 0 1 3.35 0 1.724 1.724 0 0 0 2.573 1.066 1.724 1.724 0 0 1 2.37 2.37 1.724 1.724 0 0 0 1.065 2.572 1.724 1.724 0 0 1 0 3.35 1.724 1.724 0 0 0-1.066 2.573 1.724 1.724 0 0 1-2.37 2.37 1.724 1.724 0 0 0-2.572 1.065 1.724 1.724 0 0 1-3.35 0 1.724 1.724 0 0 0-2.573-1.066 1.724 1.724 0 0 1-2.37-2.37 1.724 1.724 0 0 0-1.065-2.572 1.724 1.724 0 0 1 0-3.35 1.724 1.724 0 0 0 1.066-2.573 1.724 1.724 0 0 1 2.37-2.37 1.724 1.724 0 0 0 2.572-1.065z" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+                <span>{t.adminNav}</span>
+              </a>
+            </>
+          ) : (
+            <a href="/admin/login" class={navLinkClass("other")}>
+              <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="15.5" cy="8.5" r="4.5" />
+                <path stroke-linecap="round" stroke-linejoin="round" d="m12.3 11.7-7.8 7.8M6.5 17.5 9 20M9 15l2 2" />
+              </svg>
+              <span>{t.adminLoginNav}</span>
+            </a>
+          )}
+        </div>
+
+        <hr class="my-2 border-green-100" />
+
+        {/* Legal pages & Feeds (consolidated from footer) */}
+        <div class="flex flex-col gap-0.5">
+          <a href="/about" class={navLinkClass("about")}>
+            <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="9" />
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 16v-4m0-4h.01" />
+            </svg>
+            <span>{t.aboutNav}</span>
+          </a>
+          <a href="/privacy" class={navLinkClass("privacy")}>
+            <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 3l7 4v5c0 5-3.5 8.5-7 9-3.5-.5-7-4-7-9V7l7-4z" />
+            </svg>
+            <span>{t.privacyNav}</span>
+          </a>
+        </div>
+
+        <div class="mt-2 border-t border-green-100 px-2.5 pt-2 text-[11px] text-stone-500">
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <a href="/feed.xml" class="hover:text-green-700 hover:underline">
+              Atom Feed
+            </a>
+            <a href="/rss.xml" class="hover:text-green-700 hover:underline">
+              RSS Feed
+            </a>
+            {settings.contactEmail && (
+              <a
+                href={`mailto:${settings.contactEmail}`}
+                class="hover:text-green-700 hover:underline"
+              >
+                {t.contact}
+              </a>
+            )}
+          </div>
+          <p class="mt-1.5 text-[10px] text-stone-400">Powered by solilu</p>
+        </div>
+      </nav>
+    </div>
+  );
+
+  return (
+    <>
+      {raw("<!DOCTYPE html>")}
+      <html lang={locale} data-theme={colorMode} style={`--solilu-brand: ${themeColor}`}>
+      <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+        <title>{fullTitle}</title>
+        <meta name="description" content={settings.siteDescription} />
+        <meta name="theme-color" content={themeColor} />
+        <link rel="manifest" href="/manifest.webmanifest" />
+        {hasCustomIcon ? (
+          <link rel="icon" type="image/png" sizes="192x192" href={brandIconUrl} />
+        ) : (
+          <link rel="icon" type="image/svg+xml" href={brandIconUrl} />
+        )}
+        <link rel="apple-touch-icon" href={appleTouchIconUrl} />
+        <link
+          rel="alternate"
+          type="application/atom+xml"
+          title={`${settings.siteName} Atom Feed`}
+          href="/feed.xml"
+        />
+        <link
+          rel="alternate"
+          type="application/rss+xml"
+          title={`${settings.siteName} RSS Feed`}
+          href="/rss.xml"
+        />
+        <link rel="stylesheet" href="/styles.css?v=31" />
+      </head>
+      <body class="min-h-screen flex flex-col">
+        {/* Mobile/Tablet sticky header with hamburger button on the right */}
+        <header
+          id="solilu-mobile-header"
+          class="sticky top-0 z-20 border-b border-green-200/80 bg-white/90 backdrop-blur will-change-transform lg:hidden"
+        >
+          <div class="mx-auto flex max-w-2xl items-center justify-between gap-2 px-3 py-2">
+            <a href="/" class="flex min-w-0 items-center gap-2">
+              <img
+                src={brandIconUrl}
+                alt=""
+                width="32"
+                height="32"
+                class={
+                  hasCustomIcon
+                    ? "h-8 w-8 shrink-0 rounded-lg object-cover shadow-xs"
+                    : "h-7 w-7 shrink-0"
+                }
+              />
+              <span class="truncate text-sm font-bold tracking-tight text-stone-700">
+                {settings.siteName}
+              </span>
+            </a>
+
+            <button
+              id="btn-menu-open"
+              type="button"
+              aria-label={t.openMenu}
+              aria-controls="solilu-drawer"
+              aria-expanded="false"
+              class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-green-200/80 bg-green-50/60 text-green-800 transition hover:bg-green-100"
+            >
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+              </svg>
+            </button>
+          </div>
+        </header>
+
+        {/* Responsive layout:
+            - Mobile (< lg): single clean main column + right slide-in drawer menu
+            - PC (>= lg): left wide main column + right always-visible sticky menu panel */}
+        <div class="mx-auto w-full max-w-2xl flex-1 px-2.5 pt-3 pb-20 lg:grid lg:max-w-[960px] lg:grid-cols-[minmax(0,1fr)_280px] lg:gap-5 lg:px-4 lg:py-4">
+          {/* Main content column */}
+          <main class="min-w-0">{children}</main>
+
+          {/* Right menu panel:
+              - On Mobile (< lg): hidden off-canvas to the right, slides in when hamburger is tapped
+              - On PC (>= lg): static/sticky always-visible sidebar on the right */}
+          <div
+            id="solilu-drawer-backdrop"
+            class="fixed inset-0 z-40 hidden bg-stone-950/40 backdrop-blur-[2px] transition-opacity lg:hidden"
+            aria-hidden="true"
+          />
+
+          <aside
+            id="solilu-drawer"
+            aria-label={t.sideMenu}
+            class="solilu-surface solilu-sidebar-scroll fixed inset-y-0 right-0 z-50 w-[min(86vw,310px)] translate-x-full overflow-y-auto overscroll-contain border-l border-green-200/80 p-3 shadow-2xl transition-transform duration-200 ease-out lg:sticky lg:top-4 lg:z-auto lg:max-h-[calc(100vh-2rem)] lg:w-auto lg:translate-x-0 lg:self-start lg:overflow-y-auto lg:border-0 lg:bg-transparent lg:p-0 lg:pr-1 lg:pb-1 lg:shadow-none"
+          >
+            {/* Mobile drawer close button */}
+            <div class="mb-2.5 flex items-center justify-end lg:hidden">
+              <button
+                id="btn-menu-close"
+                type="button"
+                aria-label={t.close}
+                class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-green-200 bg-white text-stone-600 hover:bg-green-50"
+              >
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+
+            {menuContent}
+          </aside>
+        </div>
+
+        {/* Bottom-right Floating Action Button (FAB) for posting (shown to logged-in operator) */}
+        {showFab && (
+          <a
+            href="/admin/compose"
+            aria-label={t.newPostAriaLabel}
+            title={t.newPostAriaLabel}
+            class="fixed right-5 bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-30 inline-flex h-12 w-12 items-center justify-center rounded-xl bg-green-500 text-white shadow-lg shadow-green-600/30 ring-2 ring-white/80 transition hover:bg-green-600 hover:shadow-xl active:scale-95 sm:right-7 sm:bottom-7"
+          >
+            <svg class="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M16.862 3.487a2.1 2.1 0 1 1 2.97 2.97L7.5 18.79l-4 1 1-4L16.862 3.487z" />
+            </svg>
+          </a>
+        )}
+
+        {/* Shared Follow Modal */}
+        {actorRow && origin && <FollowModal actorRow={actorRow} origin={origin} locale={locale} />}
+
+        {/* Shared Image Lightbox (always dark regardless of site color mode) */}
+        <dialog
+          id="solilu-lightbox"
+          class="m-auto max-h-[90vh] max-w-[92vw] rounded-2xl bg-stone-950 p-3 text-white shadow-2xl"
+        >
+          <div class="flex flex-col gap-2">
+            <img
+              id="solilu-lightbox-img"
+              alt=""
+              class="max-h-[75vh] max-w-full rounded-lg object-contain"
+            />
+            <p id="solilu-lightbox-alt" class="text-xs text-white/80" />
+            <div class="flex justify-end">
+              <button
+                type="button"
+                data-close-dialog="solilu-lightbox"
+                class="rounded-lg bg-white/15 px-3 py-1.5 text-xs text-white transition hover:bg-white/25"
+              >
+                {t.close}
+              </button>
+            </div>
+          </div>
+        </dialog>
+
+        <script src="/assets/public-client.js?v=31" defer />
+        {includeAdminScript && <script src="/assets/admin-client.js?v=31" defer />}
+      </body>
+    </html>
+    </>
+  );
+}

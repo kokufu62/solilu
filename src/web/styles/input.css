@@ -1,0 +1,255 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light;
+  --solilu-brand: #22c55e;
+  --solilu-bg: color-mix(in srgb, var(--solilu-brand) 5%, white);
+  --solilu-card: #ffffff;
+  --color-green-50: color-mix(in srgb, var(--solilu-brand) 8%, white);
+  --color-green-100: color-mix(in srgb, var(--solilu-brand) 16%, white);
+  --color-green-200: color-mix(in srgb, var(--solilu-brand) 32%, white);
+  --color-green-300: color-mix(in srgb, var(--solilu-brand) 56%, white);
+  --color-green-400: color-mix(in srgb, var(--solilu-brand) 80%, white);
+  --color-green-500: var(--solilu-brand);
+  --color-green-600: color-mix(in srgb, var(--solilu-brand) 84%, black);
+  --color-green-700: color-mix(in srgb, var(--solilu-brand) 68%, black);
+  --color-green-800: color-mix(in srgb, var(--solilu-brand) 52%, black);
+  --color-green-900: color-mix(in srgb, var(--solilu-brand) 38%, black);
+  --color-green-950: color-mix(in srgb, var(--solilu-brand) 26%, black);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --solilu-bg: color-mix(in srgb, var(--solilu-brand) 5%, #111312);
+  --solilu-card: color-mix(in srgb, var(--solilu-brand) 4%, #1a1d1c);
+  --color-green-50: color-mix(in srgb, var(--solilu-brand) 12%, #191d1b);
+  --color-green-100: color-mix(in srgb, var(--solilu-brand) 20%, #1d2220);
+  --color-green-200: color-mix(in srgb, var(--solilu-brand) 24%, #2a302d);
+  --color-green-300: color-mix(in srgb, var(--solilu-brand) 40%, #343b38);
+  --color-green-400: color-mix(in srgb, var(--solilu-brand) 65%, #3d4542);
+  --color-green-500: color-mix(in srgb, var(--solilu-brand) 85%, #111312);
+  --color-green-600: color-mix(in srgb, var(--solilu-brand) 72%, #111312);
+  --color-green-700: color-mix(in srgb, var(--solilu-brand) 66%, #ffffff);
+  --color-green-800: color-mix(in srgb, var(--solilu-brand) 50%, #ffffff);
+  --color-green-900: color-mix(in srgb, var(--solilu-brand) 36%, #ffffff);
+  --color-green-950: color-mix(in srgb, var(--solilu-brand) 22%, #ffffff);
+  --color-stone-50: #222624;
+  --color-stone-100: #2a2e2c;
+  --color-stone-200: #353937;
+  --color-stone-300: #464b49;
+  --color-stone-400: #8a8680;
+  --color-stone-500: #a6a29c;
+  --color-stone-600: #c6c3bd;
+  --color-stone-700: #e2e0dc;
+  --color-stone-800: #2d312f;
+  --color-amber-50: #292112;
+  --color-amber-200: #59441e;
+  --color-amber-800: #fbbf24;
+  --color-amber-900: #fde68a;
+  --color-red-50: #2a1718;
+  --color-red-200: #5c282b;
+  --color-red-300: #7a3236;
+  --color-red-600: #f87171;
+  --color-red-700: #fca5a5;
+  --color-red-800: #fecaca;
+  --color-red-900: #fee2e2;
+  --color-emerald-50: #13261f;
+  --color-emerald-200: #225440;
+  --color-emerald-800: #86efac;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"] {
+    color-scheme: dark;
+    --solilu-bg: color-mix(in srgb, var(--solilu-brand) 5%, #111312);
+    --solilu-card: color-mix(in srgb, var(--solilu-brand) 4%, #1a1d1c);
+    --color-green-50: color-mix(in srgb, var(--solilu-brand) 12%, #191d1b);
+    --color-green-100: color-mix(in srgb, var(--solilu-brand) 20%, #1d2220);
+    --color-green-200: color-mix(in srgb, var(--solilu-brand) 24%, #2a302d);
+    --color-green-300: color-mix(in srgb, var(--solilu-brand) 40%, #343b38);
+    --color-green-400: color-mix(in srgb, var(--solilu-brand) 65%, #3d4542);
+    --color-green-500: color-mix(in srgb, var(--solilu-brand) 85%, #111312);
+    --color-green-600: color-mix(in srgb, var(--solilu-brand) 72%, #111312);
+    --color-green-700: color-mix(in srgb, var(--solilu-brand) 66%, #ffffff);
+    --color-green-800: color-mix(in srgb, var(--solilu-brand) 50%, #ffffff);
+    --color-green-900: color-mix(in srgb, var(--solilu-brand) 36%, #ffffff);
+    --color-green-950: color-mix(in srgb, var(--solilu-brand) 22%, #ffffff);
+    --color-stone-50: #222624;
+    --color-stone-100: #2a2e2c;
+    --color-stone-200: #353937;
+    --color-stone-300: #464b49;
+    --color-stone-400: #8a8680;
+    --color-stone-500: #a6a29c;
+    --color-stone-600: #c6c3bd;
+    --color-stone-700: #e2e0dc;
+    --color-stone-800: #2d312f;
+    --color-amber-50: #292112;
+    --color-amber-200: #59441e;
+    --color-amber-800: #fbbf24;
+    --color-amber-900: #fde68a;
+    --color-red-50: #2a1718;
+    --color-red-200: #5c282b;
+    --color-red-300: #7a3236;
+    --color-red-600: #f87171;
+    --color-red-700: #fca5a5;
+    --color-red-800: #fecaca;
+    --color-red-900: #fee2e2;
+    --color-emerald-50: #13261f;
+    --color-emerald-200: #225440;
+    --color-emerald-800: #86efac;
+  }
+}
+
+@layer base {
+  body {
+    background-color: var(--solilu-bg);
+    @apply text-[13.5px] text-stone-700 antialiased selection:bg-green-200 selection:text-stone-700;
+  }
+}
+
+@layer components {
+  .solilu-surface {
+    background-color: var(--solilu-bg);
+  }
+
+  .solilu-sidebar-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--solilu-brand) 30%, transparent) transparent;
+  }
+
+  .solilu-select {
+    appearance: none;
+    -webkit-appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%2378716c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 8 4 4 4-4'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.6rem center;
+    background-size: 0.9rem 0.9rem;
+    padding-left: 0.75rem;
+    padding-right: 2rem;
+    text-align: left;
+  }
+
+  .solilu-time {
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .solilu-label {
+    line-height: 1;
+  }
+
+  @supports (text-box-trim: trim-both) {
+    .solilu-time,
+    .solilu-label {
+      text-box-trim: trim-both;
+      text-box-edge: cap alphabetic;
+    }
+  }
+
+  @supports not (text-box-trim: trim-both) {
+    .solilu-time,
+    .solilu-label {
+      transform: translateY(0.08em);
+    }
+  }
+}
+
+/* Dark mode surface & control overrides inside @layer utilities with :where()
+   so hover:bg-* utilities keep higher specificity and work in dark mode */
+@layer utilities {
+  :where(:root[data-theme="dark"]) .bg-white,
+  :where(:root[data-theme="dark"]) .focus\:bg-white:focus {
+    background-color: var(--solilu-card);
+  }
+  :where(:root[data-theme="dark"]) .bg-white\/90 {
+    background-color: color-mix(in srgb, var(--solilu-card) 92%, transparent);
+  }
+  :where(:root[data-theme="dark"]) .border-white {
+    border-color: var(--solilu-card);
+  }
+  :where(:root[data-theme="dark"]) .ring-white\/80 {
+    --tw-ring-color: color-mix(in srgb, var(--solilu-card) 85%, transparent);
+  }
+  :where(:root[data-theme="dark"]) .ring-offset-2 {
+    --tw-ring-offset-color: var(--solilu-card);
+  }
+}
+
+:root[data-theme="dark"] .solilu-select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23a6a29c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 8 4 4 4-4'/%3E%3C/svg%3E");
+}
+
+@media (prefers-color-scheme: dark) {
+  @layer utilities {
+    :where(:root[data-theme="system"]) .bg-white,
+    :where(:root[data-theme="system"]) .focus\:bg-white:focus {
+      background-color: var(--solilu-card);
+    }
+    :where(:root[data-theme="system"]) .bg-white\/90 {
+      background-color: color-mix(in srgb, var(--solilu-card) 92%, transparent);
+    }
+    :where(:root[data-theme="system"]) .border-white {
+      border-color: var(--solilu-card);
+    }
+    :where(:root[data-theme="system"]) .ring-white\/80 {
+      --tw-ring-color: color-mix(in srgb, var(--solilu-card) 85%, transparent);
+    }
+    :where(:root[data-theme="system"]) .ring-offset-2 {
+      --tw-ring-offset-color: var(--solilu-card);
+    }
+  }
+  :root[data-theme="system"] .solilu-select {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23a6a29c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 8 4 4 4-4'/%3E%3C/svg%3E");
+  }
+}
+
+.prose-solilu p {
+  @apply my-1.5 leading-relaxed break-words;
+}
+
+.prose-solilu p:first-child {
+  @apply mt-0;
+}
+
+.prose-solilu p:last-child {
+  @apply mb-0;
+}
+
+.prose-solilu a {
+  @apply text-green-700 underline decoration-green-300 underline-offset-2 hover:text-green-900;
+}
+
+.prose-solilu a.hashtag {
+  @apply inline-block rounded-md bg-green-100/80 px-1.5 py-0.5 text-[0.92em] font-medium text-green-800 no-underline hover:bg-green-200/80;
+}
+
+.prose-solilu blockquote {
+  @apply my-2 border-l-3 border-green-300 bg-green-50/50 py-1 pl-3 text-stone-600;
+}
+
+.prose-solilu pre {
+  background-color: #141716;
+  color: #e5e7eb;
+  @apply my-2 overflow-x-auto rounded-xl p-3 text-xs;
+}
+
+.prose-solilu code {
+  @apply rounded bg-green-100/70 px-1.5 py-0.5 font-mono text-[0.875em] text-green-950;
+}
+
+.prose-solilu pre code {
+  color: inherit;
+  @apply bg-transparent p-0;
+}
+
+.prose-solilu ul {
+  @apply my-2 list-disc pl-5;
+}
+
+.prose-solilu ol {
+  @apply my-2 list-decimal pl-5;
+}
+
+dialog::backdrop {
+  @apply bg-stone-950/70 backdrop-blur-xs;
+}

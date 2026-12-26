@@ -1,0 +1,606 @@
+export type SupportedLocale = "ja" | "en";
+
+export const SUPPORTED_LOCALES: ReadonlyArray<{ code: SupportedLocale; label: string }> = [
+  { code: "ja", label: "日本語 (Japanese)" },
+  { code: "en", label: "English" },
+];
+
+export const COMMON_TIMEZONES: readonly string[] = [
+  "Asia/Tokyo",
+  "UTC",
+  "America/Los_Angeles",
+  "America/Denver",
+  "America/Chicago",
+  "America/New_York",
+  "America/Sao_Paulo",
+  "Europe/London",
+  "Europe/Paris",
+  "Europe/Berlin",
+  "Asia/Seoul",
+  "Asia/Taipei",
+  "Asia/Shanghai",
+  "Asia/Singapore",
+  "Asia/Kolkata",
+  "Australia/Sydney",
+  "Pacific/Auckland",
+];
+
+export function normalizeLocale(raw?: string | null): SupportedLocale {
+  const lower = (raw ?? "").trim().toLowerCase();
+  if (lower === "en" || lower.startsWith("en-") || lower.startsWith("en_")) {
+    return "en";
+  }
+  return "ja";
+}
+
+export function defaultTimezoneForLocale(locale: SupportedLocale): string {
+  return locale === "en" ? "UTC" : "Asia/Tokyo";
+}
+
+export function isValidTimeZone(tz: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function normalizeTimezone(raw?: string | null, fallback = "Asia/Tokyo"): string {
+  const trimmed = (raw ?? "").trim();
+  if (trimmed && isValidTimeZone(trimmed)) {
+    return trimmed;
+  }
+  return isValidTimeZone(fallback) ? fallback : "UTC";
+}
+
+export function formatDateTimeForLocale(
+  date: Date,
+  locale: SupportedLocale = "ja",
+  timezone = "Asia/Tokyo",
+): string {
+  const tz = normalizeTimezone(timezone, defaultTimezoneForLocale(locale));
+  if (locale === "en") {
+    return new Intl.DateTimeFormat("en-US", {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+      timeZone: tz,
+    }).format(date);
+  }
+  return new Intl.DateTimeFormat("ja-JP", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: tz,
+  }).format(date);
+}
+
+const DEFAULT_ABOUT_MD_JA = `## このサイトについて
+
+このサイトは、運営者 1 名のみが発信する「おひとりさま」型の ActivityPub ミニブログ（**solilu**）です。
+
+### 連合ポリシー・機能制限
+* 新規ユーザー登録は行っていません。
+* フォロワー一覧は非公開であり、外部に公開・共有しません。
+* フォロワー限定投稿は本サイトの公開画面には表示されず、ActivityPub 経由でフォロワー宛にのみ配信・提供されます。
+* 他サーバーからのリプライ・ダイレクトメッセージ・リアクション（Like / 絵文字リアクション）・ブースト（Announce）は受信しても保存・表示しません。
+* 投稿内の外部 URL に対する自動リンクプレビュー（OGP クロール）は行っていません。
+* 迷惑行為や規約違反が確認されたドメインについては、運営者の判断によりドメインブロックを行う場合があります。`;
+
+const DEFAULT_PRIVACY_MD_JA = `## プライバシーポリシー
+
+### 1. 取得する情報と利用目的
+* **フォロワー情報（Actor URI・Inbox URL 等）**：投稿を連合先サーバーへプッシュ配信する目的およびフォロワー限定投稿のアクセス検証のみに保持し、外部へ公開しません。\`Undo(Follow)\` または \`Delete(Actor)\` を受信した場合、あるいはドメインブロックを行った場合は速やかにデータベースから削除します。
+* **アクセスログ**：障害対応・不正アクセス防御のために、サーバーまたはホスティング基盤側で IP アドレス等を一時的に記録する場合がありますが、短期ローテーションにより自動削除されます。
+* **Cookie・ブラウザキャッシュ・外部解析**：広告 SDK・外部トラッキングタグ・追跡用 Cookie は使用していません（Cookie は運営者のログインセッション管理のみに使用します）。また、PWA 対応のため公開ページや静的ファイルがお使いのブラウザの Service Worker に一時キャッシュされる場合があります。
+
+### 2. ActivityPub 配信と越境移転・削除の限界
+* 本サイトの投稿（公開投稿・フォロワー限定投稿）は ActivityPub プロトコルにより、国内外のフォロワー所属サーバーへプッシュ配信（越境移転）されます。
+* 投稿の編集・削除時は \`Update\` / \`Delete\` アクティビティを配信しますが、技術的性質上、リモートサーバー側のキャッシュや複製物の完全な削除を保証するものではありません。
+
+### 3. お問い合わせ
+本サイトに関するご連絡は、サイトメニュー内の「連絡先」リンクよりお願いいたします。`;
+
+const DEFAULT_ABOUT_MD_EN = `## About This Site
+
+This site is a single-author ActivityPub microblog powered by **solilu**.
+
+### Federation Policy & Limitations
+* Open user registration is disabled.
+* The followers list is private and is never publicly disclosed or shared.
+* Followers-only posts are hidden from public pages on this site and are delivered or served via ActivityPub exclusively to verified followers.
+* External replies, direct messages, reactions (Likes / Emoji reactions), and boosts (Announces) from remote servers are discarded and are neither stored nor displayed.
+* External URLs in posts are not automatically crawled for link previews (OGP).
+* Domains engaging in abuse or policy violations may be blocked at the operator's discretion.`;
+
+const DEFAULT_PRIVACY_MD_EN = `## Privacy Policy
+
+### 1. Information Collected & Purpose
+* **Follower Information (Actor URI, Inbox URL, etc.)**: Retained solely to deliver posts to remote servers via ActivityPub and to verify access to followers-only posts; never exposed publicly. Records are promptly deleted from the database upon receiving \`Undo(Follow)\` or \`Delete(Actor)\`, or when a domain is blocked.
+* **Access Logs**: IP addresses and request metadata may be temporarily logged by the server or hosting infrastructure for troubleshooting and abuse prevention, and are automatically rotated and deleted after a short retention period.
+* **Cookies, Browser Cache & Third-Party Analytics**: This site does not use advertising SDKs, external tracking scripts, or tracking cookies (cookies are used strictly for the operator's login session). For PWA support, public pages and static assets may be cached locally in your browser by the Service Worker.
+
+### 2. ActivityPub Federation & Limitations on Deletion
+* Posts published on this site (both public and followers-only) are federated (pushed across borders) to followers' servers via the ActivityPub protocol.
+* When posts are edited or deleted, \`Update\` / \`Delete\` activities are sent, but due to the decentralized nature of ActivityPub, complete removal of cached copies on remote servers cannot be guaranteed.
+
+### 3. Contact
+For inquiries regarding this site, please reach out via the "Contact" link in the site menu.`;
+
+export function getDefaultLegalMarkdown(locale: SupportedLocale): {
+  aboutMarkdown: string;
+  privacyMarkdown: string;
+} {
+  if (locale === "en") {
+    return {
+      aboutMarkdown: DEFAULT_ABOUT_MD_EN,
+      privacyMarkdown: DEFAULT_PRIVACY_MD_EN,
+    };
+  }
+  return {
+    aboutMarkdown: DEFAULT_ABOUT_MD_JA,
+    privacyMarkdown: DEFAULT_PRIVACY_MD_JA,
+  };
+}
+
+export interface Messages {
+  // Common
+  close: string;
+  save: string;
+  add: string;
+  edit: string;
+  delete: string;
+  clear: string;
+  apply: string;
+  back: string;
+  copy: string;
+  menu: string;
+  openMenu: string;
+  sideMenu: string;
+  siteMenu: string;
+  remove: string;
+  contact: string;
+
+  // Navigation & Legal
+  timeline: string;
+  composeNav: string;
+  adminNav: string;
+  adminLoginNav: string;
+  aboutNav: string;
+  aboutPageTitle: string;
+  privacyNav: string;
+  privacyPageTitle: string;
+  searchPlaceholder: string;
+  searchAriaLabel: string;
+  dateRange: string;
+  startDate: string;
+  endDate: string;
+  sortAriaLabel: string;
+  sortNewest: string;
+  sortOldest: string;
+  sortNewestLabel: string;
+  sortOldestLabel: string;
+  switchToAsc: string;
+  switchToDesc: string;
+  clearFiltersAriaLabel: string;
+  newPostAriaLabel: string;
+
+  // Profile & Follow
+  follow: string;
+  followHelp: string;
+  copyHandleAriaLabel: string;
+
+  // Posts & Timeline
+  setupIncompletePre: string;
+  setupIncompletePost: string;
+  postCount: (n: number) => string;
+  noMatchingPosts: string;
+  noPostsYet: string;
+  loadMore: string;
+  thread: string;
+  followersOnly: string;
+  sensitive: string;
+  edited: string;
+  replyToThread: string;
+  confirmDeletePost: string;
+  tombstoneTitle: string;
+  tombstoneHeading: string;
+  tombstoneBody: string;
+
+  // Auth & Setup
+  loginTitle: string;
+  loginHeading: string;
+  loginWithPasskey: string;
+  setupTitle: string;
+  setupHeading: string;
+  setupInvalidPre: string;
+  setupInvalidPost: string;
+  deviceNamePlaceholder: string;
+  registerPasskey: string;
+
+  // Composer & Edit
+  composeTitle: string;
+  editTitle: string;
+  postingPausedStatus: (state: string) => string;
+  cancelReply: string;
+  cwPlaceholder: string;
+  contentPlaceholder: string;
+  contentAriaLabel: string;
+  addImagesAriaLabel: string;
+  visibilityAriaLabel: string;
+  visibilityPublic: string;
+  visibilityFollowers: string;
+  publishButton: string;
+  updateButton: string;
+
+  // Admin Settings
+  adminTitle: string;
+  adminHeading: string;
+  logout: string;
+  followersHeading: string;
+  followersActive: string;
+  followersDead: string;
+  profileHeading: string;
+  displayName: string;
+  bio: string;
+  avatar: string;
+  headerImage: string;
+  siteSettingsHeading: string;
+  siteName: string;
+  contactEmail: string;
+  siteDescription: string;
+  defaultVisibility: string;
+  language: string;
+  timezone: string;
+  colorMode: string;
+  colorModeSystem: string;
+  colorModeLight: string;
+  colorModeDark: string;
+  themeColor: string;
+  customColorLabel: string;
+  themePresets: ReadonlyArray<{ hex: string; label: string }>;
+  serverIcon: string;
+  resetToDefault: string;
+  showSensitiveWithoutCwLabel: string;
+  legalHeading: string;
+  aboutMarkdownLabel: string;
+  privacyMarkdownLabel: string;
+  loadDefaultLegalButton: string;
+  confirmLoadDefaultLegal: string;
+  advancedSettings: string;
+  federationHeading: string;
+  discoverableLabel: string;
+  indexableLabel: string;
+  passkeyHeading: string;
+  domainBlockHeading: string;
+  memoPlaceholder: string;
+  unblock: string;
+
+  // Flash messages
+  confirmDeletePasskey: string;
+  flashProfileUpdated: string;
+  flashFederationUpdated: string;
+  flashSiteSettingsSaved: string;
+  flashLegalSaved: string;
+  flashLegalReset: string;
+  flashPasskeyDeleted: string;
+  flashPasskeyKeepOne: string;
+  flashDomainBlocked: (domain: string) => string;
+  flashDomainUnblocked: (domain: string) => string;
+  flashInvalidDomain: string;
+  flashInvalidEmail: string;
+  flashInvalidImage: string;
+  flashPostEmpty: string;
+}
+
+const JA_MESSAGES: Messages = {
+  close: "閉じる",
+  save: "保存",
+  add: "追加",
+  edit: "編集",
+  delete: "削除",
+  clear: "クリア",
+  apply: "適用",
+  back: "← 戻る",
+  copy: "コピー",
+  menu: "メニュー",
+  openMenu: "メニューを開く",
+  sideMenu: "サイドメニュー",
+  siteMenu: "サイトメニュー",
+  remove: "解除",
+  contact: "連絡先",
+
+  timeline: "タイムライン",
+  composeNav: "投稿",
+  adminNav: "管理・設定",
+  adminLoginNav: "運営者ログイン",
+  aboutNav: "このサイトについて",
+  aboutPageTitle: "このサイトについて（利用規約・連合ポリシー）",
+  privacyNav: "プライバシーポリシー",
+  privacyPageTitle: "プライバシーポリシー",
+  searchPlaceholder: "検索",
+  searchAriaLabel: "投稿を検索",
+  dateRange: "期間指定",
+  startDate: "開始日",
+  endDate: "終了日",
+  sortAriaLabel: "並び順",
+  sortNewest: "新しい順",
+  sortOldest: "古い順",
+  sortNewestLabel: "↓ 新しい順",
+  sortOldestLabel: "↑ 古い順",
+  switchToAsc: "昇順に切替",
+  switchToDesc: "降順に切替",
+  clearFiltersAriaLabel: "条件をクリア",
+  newPostAriaLabel: "新しい投稿を書く",
+
+  follow: "フォロー",
+  followHelp: "お使いの Fediverse サーバーで検索してフォロー",
+  copyHandleAriaLabel: "ハンドルをコピー",
+
+  setupIncompletePre: "初期セットアップが未完了です。CLI で ",
+  setupIncompletePost: " を実行してください。",
+  postCount: (n) => `${n}件`,
+  noMatchingPosts: "一致する投稿はありません",
+  noPostsYet: "投稿はまだありません",
+  loadMore: "もっと見る",
+  thread: "スレッド",
+  followersOnly: "フォロワー限定",
+  sensitive: "センシティブ",
+  edited: "編集済",
+  replyToThread: "ツリーを繋げる",
+  confirmDeletePost: "この投稿を削除しますか？",
+  tombstoneTitle: "終了しました",
+  tombstoneHeading: "このアカウントは終了しました (410 Gone)",
+  tombstoneBody: "このサーバーの運営は終了し、ActivityPub アクターおよび投稿は退役済みです。",
+
+  loginTitle: "ログイン",
+  loginHeading: "運営者ログイン",
+  loginWithPasskey: "Passkey でログイン",
+  setupTitle: "Passkey 登録",
+  setupHeading: "初回 Passkey 登録",
+  setupInvalidPre: "トークンが無効または期限切れです（",
+  setupInvalidPost: " で再発行）。",
+  deviceNamePlaceholder: "端末名",
+  registerPasskey: "Passkey を登録",
+
+  composeTitle: "投稿",
+  editTitle: "編集",
+  postingPausedStatus: (state) => `状態: ${state}（投稿停止中）`,
+  cancelReply: "返信を解除",
+  cwPlaceholder: "CW（任意）",
+  contentPlaceholder: "いまどうしてる？",
+  contentAriaLabel: "本文",
+  addImagesAriaLabel: "画像を追加（最大4枚）",
+  visibilityAriaLabel: "公開範囲",
+  visibilityPublic: "🌐 パブリック",
+  visibilityFollowers: "🔒 フォロワー",
+  publishButton: "投稿",
+  updateButton: "更新",
+
+  adminTitle: "管理",
+  adminHeading: "管理・設定",
+  logout: "ログアウト",
+  followersHeading: "フォロワー",
+  followersActive: "アクティブ",
+  followersDead: "停止",
+  profileHeading: "プロフィール",
+  displayName: "表示名",
+  bio: "自己紹介",
+  avatar: "アイコン",
+  headerImage: "ヘッダー",
+  siteSettingsHeading: "サイト設定",
+  siteName: "サイト名",
+  contactEmail: "連絡先メール",
+  siteDescription: "説明",
+  defaultVisibility: "投稿範囲の初期値",
+  language: "表示言語",
+  timezone: "タイムゾーン",
+  colorMode: "外観モード",
+  colorModeSystem: "システムに合わせる",
+  colorModeLight: "ライト",
+  colorModeDark: "ダーク",
+  themeColor: "テーマカラー",
+  customColorLabel: "カスタムカラーを選択",
+  themePresets: [
+    { hex: "#22c55e", label: "ライトグリーン（初期値）" },
+    { hex: "#14b8a6", label: "ミントティール" },
+    { hex: "#0ea5e9", label: "スカイブルー" },
+    { hex: "#6366f1", label: "インディゴ" },
+    { hex: "#a855f7", label: "ラベンダー" },
+    { hex: "#f472b6", label: "ピンク" },
+    { hex: "#f59e0b", label: "アンバー" },
+    { hex: "#64748b", label: "スレート" },
+  ],
+  serverIcon: "サーバーアイコン",
+  resetToDefault: "デフォルトに戻す",
+  showSensitiveWithoutCwLabel: "CW 未入力かつセンシティブ ON の投稿は本文をそのまま表示",
+  legalHeading: "規約・ポリシー",
+  aboutMarkdownLabel: "このサイトについて (Markdown)",
+  privacyMarkdownLabel: "プライバシーポリシー (Markdown)",
+  loadDefaultLegalButton: "初期文面に戻す",
+  confirmLoadDefaultLegal: "現在の言語の初期テンプレートで上書きしますか？",
+  advancedSettings: "高度な設定",
+  federationHeading: "Fediverse 掲載・検索許可",
+  discoverableLabel: "他サーバーのディレクトリやおすすめユーザーへの掲載を許可",
+  indexableLabel: "他サーバーの全文検索（FEP-5feb）への収録を許可",
+  passkeyHeading: "Passkey",
+  domainBlockHeading: "ドメインブロック",
+  memoPlaceholder: "メモ",
+  unblock: "解除",
+
+  confirmDeletePasskey: "この Passkey を削除しますか？",
+  flashProfileUpdated: "プロフィールを更新しました",
+  flashFederationUpdated: "連合設定を更新しました",
+  flashSiteSettingsSaved: "サイト設定を保存しました",
+  flashLegalSaved: "規約・ポリシーを保存しました",
+  flashLegalReset: "規約・ポリシーを初期文面に戻しました",
+  flashPasskeyDeleted: "Passkey を削除しました",
+  flashPasskeyKeepOne: "最後の Passkey は削除できません",
+  flashDomainBlocked: (domain) => `ドメイン ${domain} をブロックしました`,
+  flashDomainUnblocked: (domain) => `ドメイン ${domain} のブロックを解除しました`,
+  flashInvalidDomain: "有効なドメイン名を入力してください",
+  flashInvalidEmail: "有効なメールアドレスを入力してください",
+  flashInvalidImage: "対応していない画像形式、またはサイズ上限（10MB）を超えています",
+  flashPostEmpty: "本文または画像を入力してください",
+};
+
+const EN_MESSAGES: Messages = {
+  close: "Close",
+  save: "Save",
+  add: "Add",
+  edit: "Edit",
+  delete: "Delete",
+  clear: "Clear",
+  apply: "Apply",
+  back: "← Back",
+  copy: "Copy",
+  menu: "Menu",
+  openMenu: "Open menu",
+  sideMenu: "Side menu",
+  siteMenu: "Site navigation",
+  remove: "Clear",
+  contact: "Contact",
+
+  timeline: "Timeline",
+  composeNav: "Compose",
+  adminNav: "Settings",
+  adminLoginNav: "Admin Login",
+  aboutNav: "About",
+  aboutPageTitle: "About & Federation Policy",
+  privacyNav: "Privacy Policy",
+  privacyPageTitle: "Privacy Policy",
+  searchPlaceholder: "Search",
+  searchAriaLabel: "Search posts",
+  dateRange: "Date range",
+  startDate: "From",
+  endDate: "To",
+  sortAriaLabel: "Sort order",
+  sortNewest: "Newest first",
+  sortOldest: "Oldest first",
+  sortNewestLabel: "↓ Newest",
+  sortOldestLabel: "↑ Oldest",
+  switchToAsc: "Switch to oldest first",
+  switchToDesc: "Switch to newest first",
+  clearFiltersAriaLabel: "Clear filters",
+  newPostAriaLabel: "Write a new post",
+
+  follow: "Follow",
+  followHelp: "Search this handle on your Fediverse server to follow",
+  copyHandleAriaLabel: "Copy handle",
+
+  setupIncompletePre: "Initial setup is not complete. Run ",
+  setupIncompletePost: " via the CLI.",
+  postCount: (n) => `${n} ${n === 1 ? "post" : "posts"}`,
+  noMatchingPosts: "No matching posts found",
+  noPostsYet: "No posts yet",
+  loadMore: "Load more",
+  thread: "Thread",
+  followersOnly: "Followers only",
+  sensitive: "Sensitive",
+  edited: "Edited",
+  replyToThread: "Reply to thread",
+  confirmDeletePost: "Delete this post?",
+  tombstoneTitle: "Decommissioned",
+  tombstoneHeading: "This account has been closed (410 Gone)",
+  tombstoneBody: "This server has been decommissioned and its ActivityPub actor and posts have been retired.",
+
+  loginTitle: "Login",
+  loginHeading: "Operator Login",
+  loginWithPasskey: "Sign in with Passkey",
+  setupTitle: "Passkey Setup",
+  setupHeading: "Initial Passkey Setup",
+  setupInvalidPre: "This setup token is invalid or expired (reissue via ",
+  setupInvalidPost: ").",
+  deviceNamePlaceholder: "Device name",
+  registerPasskey: "Register Passkey",
+
+  composeTitle: "Compose",
+  editTitle: "Edit",
+  postingPausedStatus: (state) => `Status: ${state} (posting paused)`,
+  cancelReply: "Cancel reply",
+  cwPlaceholder: "Content warning (optional)",
+  contentPlaceholder: "What's on your mind?",
+  contentAriaLabel: "Post content",
+  addImagesAriaLabel: "Add images (up to 4)",
+  visibilityAriaLabel: "Visibility",
+  visibilityPublic: "🌐 Public",
+  visibilityFollowers: "🔒 Followers",
+  publishButton: "Post",
+  updateButton: "Update",
+
+  adminTitle: "Settings",
+  adminHeading: "Settings",
+  logout: "Sign out",
+  followersHeading: "Followers",
+  followersActive: "Active",
+  followersDead: "Inactive",
+  profileHeading: "Profile",
+  displayName: "Display name",
+  bio: "Bio",
+  avatar: "Avatar",
+  headerImage: "Header",
+  siteSettingsHeading: "Site Settings",
+  siteName: "Site name",
+  contactEmail: "Contact email",
+  siteDescription: "Description",
+  defaultVisibility: "Default visibility",
+  language: "Language",
+  timezone: "Time zone",
+  colorMode: "Appearance",
+  colorModeSystem: "System",
+  colorModeLight: "Light",
+  colorModeDark: "Dark",
+  themeColor: "Theme color",
+  customColorLabel: "Choose custom color",
+  themePresets: [
+    { hex: "#22c55e", label: "Light Green (Default)" },
+    { hex: "#14b8a6", label: "Mint Teal" },
+    { hex: "#0ea5e9", label: "Sky Blue" },
+    { hex: "#6366f1", label: "Indigo" },
+    { hex: "#a855f7", label: "Lavender" },
+    { hex: "#f472b6", label: "Pink" },
+    { hex: "#f59e0b", label: "Amber" },
+    { hex: "#64748b", label: "Slate" },
+  ],
+  serverIcon: "Server icon",
+  resetToDefault: "Reset to default",
+  showSensitiveWithoutCwLabel: "Show post body directly when CW is empty and Sensitive is ON",
+  legalHeading: "About & Privacy",
+  aboutMarkdownLabel: "About this site (Markdown)",
+  privacyMarkdownLabel: "Privacy policy (Markdown)",
+  loadDefaultLegalButton: "Reset to default",
+  confirmLoadDefaultLegal: "Overwrite with the default template for the current language?",
+  advancedSettings: "Advanced settings",
+  federationHeading: "Fediverse Discovery & Search",
+  discoverableLabel: "Allow listing in remote server directories and recommendations",
+  indexableLabel: "Allow inclusion in remote full-text search (FEP-5feb)",
+  passkeyHeading: "Passkeys",
+  domainBlockHeading: "Domain Blocks",
+  memoPlaceholder: "Note",
+  unblock: "Unblock",
+
+  confirmDeletePasskey: "Remove this Passkey?",
+  flashProfileUpdated: "Profile updated",
+  flashFederationUpdated: "Federation settings updated",
+  flashSiteSettingsSaved: "Site settings saved",
+  flashLegalSaved: "About & Privacy saved",
+  flashLegalReset: "Reset About & Privacy to default templates",
+  flashPasskeyDeleted: "Passkey removed",
+  flashPasskeyKeepOne: "Cannot remove the last remaining Passkey",
+  flashDomainBlocked: (domain) => `Blocked domain ${domain}`,
+  flashDomainUnblocked: (domain) => `Unblocked domain ${domain}`,
+  flashInvalidDomain: "Please enter a valid domain name",
+  flashInvalidEmail: "Please enter a valid email address",
+  flashInvalidImage: "Unsupported image format or file exceeds 10 MB limit",
+  flashPostEmpty: "Post must contain text or at least one image",
+};
+
+export function getMessages(locale?: string | null): Messages {
+  return normalizeLocale(locale) === "en" ? EN_MESSAGES : JA_MESSAGES;
+}

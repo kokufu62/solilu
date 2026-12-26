@@ -1,0 +1,295 @@
+// Public UI interactions: right-side slide-in drawer, handle copy, native <dialog> modals/lightbox, SW registration.
+import { getClientMessages } from "../../i18n/client.js";
+
+const cm = getClientMessages();
+
+const drawer = document.getElementById("solilu-drawer");
+const backdrop = document.getElementById("solilu-drawer-backdrop");
+const openMenuBtn = document.getElementById("btn-menu-open");
+const closeMenuBtn = document.getElementById("btn-menu-close");
+
+function openDrawer() {
+  if (!drawer || !backdrop) return;
+  drawer.classList.remove("translate-x-full");
+  drawer.classList.add("translate-x-0");
+  backdrop.classList.remove("hidden");
+  openMenuBtn?.setAttribute("aria-expanded", "true");
+  document.body.classList.add("overflow-hidden", "lg:overflow-auto");
+}
+
+function closeDrawer() {
+  if (!drawer || !backdrop) return;
+  drawer.classList.add("translate-x-full");
+  drawer.classList.remove("translate-x-0");
+  backdrop.classList.add("hidden");
+  openMenuBtn?.setAttribute("aria-expanded", "false");
+  document.body.classList.remove("overflow-hidden", "lg:overflow-auto");
+}
+
+openMenuBtn?.addEventListener("click", openDrawer);
+closeMenuBtn?.addEventListener("click", closeDrawer);
+backdrop?.addEventListener("click", closeDrawer);
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    closeDrawer();
+    document.querySelectorAll<HTMLDetailsElement>("details[data-post-menu][open]").forEach((el) => {
+      el.open = false;
+    });
+  }
+});
+
+// Close any open post floating action menus when clicking outside or opening another
+document.addEventListener("click", (event) => {
+  const target = event.target as HTMLElement | null;
+  const activeMenu = target?.closest<HTMLDetailsElement>("details[data-post-menu]") ?? null;
+  document.querySelectorAll<HTMLDetailsElement>("details[data-post-menu][open]").forEach((el) => {
+    if (el !== activeMenu) {
+      el.open = false;
+    }
+  });
+});
+
+const copyBtnStates = new WeakMap<HTMLElement, { origHtml: string; timer?: number }>();
+
+document.addEventListener("click", async (event) => {
+  const target = event.target as HTMLElement | null;
+  if (!target) return;
+
+  const copyBtn = target.closest<HTMLElement>("[data-copy-handle]");
+  if (copyBtn) {
+    const handle = copyBtn.dataset.copyHandle;
+    if (handle && navigator.clipboard) {
+      try {
+        await navigator.clipboard.writeText(handle);
+        let state = copyBtnStates.get(copyBtn);
+        if (!state) {
+          state = { origHtml: copyBtn.innerHTML };
+          copyBtnStates.set(copyBtn, state);
+        }
+        if (state.timer !== undefined) {
+          window.clearTimeout(state.timer);
+        }
+        copyBtn.innerHTML =
+          '<svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="m5 13 4 4L19 7"/></svg>';
+        state.timer = window.setTimeout(() => {
+          copyBtn.innerHTML = state.origHtml;
+          state.timer = undefined;
+        }, 1500);
+      } catch {
+        // fallback ignored
+      }
+    }
+    return;
+  }
+
+  const openDialogBtn = target.closest<HTMLElement>("[data-open-dialog]");
+  if (openDialogBtn) {
+    const id = openDialogBtn.dataset.openDialog;
+    closeDrawer();
+    const dlg = id ? (document.getElementById(id) as HTMLDialogElement | null) : null;
+    dlg?.showModal();
+    return;
+  }
+
+  const closeDialogBtn = target.closest<HTMLElement>("[data-close-dialog]");
+  if (closeDialogBtn) {
+    const id = closeDialogBtn.dataset.closeDialog;
+    const dlg = id ? (document.getElementById(id) as HTMLDialogElement | null) : null;
+    dlg?.close();
+    return;
+  }
+
+  const lightboxBtn = target.closest<HTMLElement>("[data-lightbox-src]");
+  if (lightboxBtn) {
+    const src = lightboxBtn.dataset.lightboxSrc ?? "";
+    const alt = lightboxBtn.dataset.lightboxAlt ?? "";
+    const dlg = document.getElementById("solilu-lightbox") as HTMLDialogElement | null;
+    const img = document.getElementById("solilu-lightbox-img") as HTMLImageElement | null;
+    const caption = document.getElementById("solilu-lightbox-alt");
+    if (dlg && img && caption) {
+      img.src = src;
+      img.alt = alt;
+      caption.textContent = alt || cm.noAltText;
+      dlg.showModal();
+    }
+  }
+});
+
+// Clear lightbox image src on close to avoid dangling requests
+const lightboxDialog = document.getElementById("solilu-lightbox") as HTMLDialogElement | null;
+if (lightboxDialog) {
+  lightboxDialog.addEventListener("close", () => {
+    const img = document.getElementById("solilu-lightbox-img") as HTMLImageElement | null;
+    if (img) {
+      img.removeAttribute("src");
+      img.alt = "";
+    }
+  });
+}
+
+// Clear composer local draft after a confirmed server-side publish (signaled via cookie)
+const clearDraftMatch = document.cookie.match(/(?:^|;\s*)solilu_clear_draft=([^;]+)/);
+if (clearDraftMatch?.[1]) {
+  const keyToClear = decodeURIComponent(clearDraftMatch[1]);
+  document.cookie = "solilu_clear_draft=; Path=/; Max-Age=0; SameSite=Lax";
+  try {
+    localStorage.removeItem(`solilu_draft:${keyToClear}`);
+  } catch {
+    // ignore storage errors
+  }
+  try {
+    const req = indexedDB.open("solilu-drafts", 1);
+    req.onsuccess = () => {
+      const db = req.result;
+      if (db.objectStoreNames.contains("drafts")) {
+        const tx = db.transaction("drafts", "readwrite");
+        tx.objectStore("drafts").delete(keyToClear);
+      }
+    };
+  } catch {
+    // ignore indexedDB errors
+  }
+}
+
+// Close dialogs when clicking backdrop
+document.addEventListener("click", (event) => {
+  if (event.target instanceof HTMLDialogElement) {
+    const rect = event.target.getBoundingClientRect();
+    const inside =
+      event.clientX >= rect.left &&
+      event.clientX <= rect.right &&
+      event.clientY >= rect.top &&
+      event.clientY <= rect.bottom;
+    if (!inside) {
+      event.target.close();
+    }
+  }
+});
+
+// Scroll-linked mobile header: follows scroll down to hide, follows scroll up to reveal
+const mobileHeader = document.getElementById("solilu-mobile-header");
+if (mobileHeader) {
+  let lastScrollY = Math.max(0, window.scrollY);
+  let hiddenOffset = 0;
+
+  const updateHeaderPosition = () => {
+    const headerHeight = mobileHeader.offsetHeight;
+    if (headerHeight === 0) return;
+    const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    const currentY = Math.min(maxScroll, Math.max(0, window.scrollY));
+    const delta = currentY - lastScrollY;
+    lastScrollY = currentY;
+
+    if (currentY <= 0) {
+      hiddenOffset = 0;
+    } else if (delta !== 0) {
+      hiddenOffset = Math.min(headerHeight, Math.max(0, hiddenOffset + delta));
+    }
+    mobileHeader.style.transform = hiddenOffset > 0 ? `translateY(${-hiddenOffset}px)` : "";
+  };
+
+  window.addEventListener("scroll", updateHeaderPosition, { passive: true });
+  window.addEventListener("resize", () => {
+    const headerHeight = mobileHeader.offsetHeight;
+    if (headerHeight === 0) {
+      hiddenOffset = 0;
+      mobileHeader.style.transform = "";
+    } else if (hiddenOffset > headerHeight) {
+      hiddenOffset = headerHeight;
+      mobileHeader.style.transform = `translateY(${-hiddenOffset}px)`;
+    }
+  });
+}
+
+// Cursor-based infinite scroll for timeline (with click fallback on #btn-load-more)
+const timelineList = document.getElementById("solilu-timeline-list");
+const loadMoreWrap = document.getElementById("solilu-load-more-wrap");
+const loadMoreBtn = document.getElementById("btn-load-more") as HTMLAnchorElement | null;
+
+if (timelineList && loadMoreWrap && loadMoreBtn) {
+  let isLoadingMore = false;
+  let observer: IntersectionObserver | null = null;
+
+  const buildUrl = (baseUrl: string, cursor: string, partial: boolean): string => {
+    const url = new URL(baseUrl, window.location.origin);
+    url.searchParams.set("cursor", cursor);
+    if (partial) {
+      url.searchParams.set("partial", "1");
+    } else {
+      url.searchParams.delete("partial");
+    }
+    return `${url.pathname}${url.search}`;
+  };
+
+  const loadNextPage = async () => {
+    const cursor = loadMoreWrap.dataset.nextCursor;
+    const baseUrl = loadMoreWrap.dataset.baseUrl || window.location.pathname;
+    if (!cursor || isLoadingMore) return;
+
+    isLoadingMore = true;
+    loadMoreBtn.textContent = cm.loadingMore;
+    loadMoreBtn.setAttribute("aria-busy", "true");
+    loadMoreBtn.classList.add("pointer-events-none", "opacity-70");
+
+    try {
+      const res = await fetch(buildUrl(baseUrl, cursor, true), {
+        headers: { Accept: "application/json" },
+        credentials: "same-origin",
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as { html?: string; nextCursor?: string | null };
+
+      if (data.html) {
+        const tpl = document.createElement("template");
+        tpl.innerHTML = data.html;
+        timelineList.append(tpl.content);
+      }
+
+      if (data.nextCursor) {
+        loadMoreWrap.dataset.nextCursor = data.nextCursor;
+        loadMoreBtn.href = buildUrl(baseUrl, data.nextCursor, false);
+        loadMoreBtn.textContent = cm.loadMore;
+        loadMoreBtn.removeAttribute("aria-busy");
+        loadMoreBtn.classList.remove("pointer-events-none", "opacity-70");
+        // Re-check intersection on tall viewports where sentinel stays visible after append
+        if (observer) {
+          observer.unobserve(loadMoreWrap);
+          window.requestAnimationFrame(() => observer?.observe(loadMoreWrap));
+        }
+      } else {
+        observer?.disconnect();
+        loadMoreWrap.remove();
+      }
+    } catch {
+      loadMoreBtn.textContent = cm.loadMore;
+      loadMoreBtn.removeAttribute("aria-busy");
+      loadMoreBtn.classList.remove("pointer-events-none", "opacity-70");
+    } finally {
+      isLoadingMore = false;
+    }
+  };
+
+  loadMoreBtn.addEventListener("click", (event) => {
+    event.preventDefault();
+    void loadNextPage();
+  });
+
+  if ("IntersectionObserver" in window) {
+    observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          void loadNextPage();
+        }
+      },
+      { rootMargin: "300px 0px" },
+    );
+    observer.observe(loadMoreWrap);
+  }
+}
+
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  });
+}
