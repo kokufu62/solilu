@@ -2,6 +2,7 @@ import { raw } from "hono/html";
 import type { Child } from "hono/jsx";
 import type { ActorRow, SiteSettingsRow } from "../../db/schema.js";
 import { getMessages, normalizeLocale } from "../../i18n/index.js";
+import { APP_VERSION } from "../../version.js";
 import { FollowModal, ProfileCard } from "./components.js";
 
 export type ActiveNav = "timeline" | "compose" | "admin" | "about" | "privacy" | "other";
@@ -277,7 +278,7 @@ export function Layout({
               </a>
             )}
           </div>
-          <p class="mt-1.5 text-[10px] text-stone-400">Powered by solilu</p>
+          <p class="mt-1.5 text-[10px] text-stone-400">Powered by solilu v{APP_VERSION}</p>
         </div>
       </nav>
     </div>

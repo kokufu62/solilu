@@ -12,6 +12,7 @@ import {
 } from "../db/schema.js";
 import { decryptSecret, importActorKeyPairFromPem } from "../security/crypto.js";
 import { createSafeFetch } from "../security/ssrf.js";
+import { APP_USER_AGENT_SOFTWARE } from "../version.js";
 
 export interface DecommissionOptions {
   confirmOrigin: string;
@@ -187,7 +188,7 @@ export async function runDecommission(
             headers: {
               "Content-Type": "application/activity+json",
               Accept: "application/activity+json",
-              "User-Agent": `solilu/0.1.0 (+${config.APP_ORIGIN})`,
+              "User-Agent": `${APP_USER_AGENT_SOFTWARE} (+${config.APP_ORIGIN})`,
             },
             body: payloadJson,
           });

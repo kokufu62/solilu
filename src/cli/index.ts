@@ -2,6 +2,7 @@ import "dotenv/config";
 import { loadConfig } from "../config.js";
 import { createDatabase } from "../db/index.js";
 import { normalizeLocale } from "../i18n/index.js";
+import { APP_VERSION } from "../version.js";
 import { runDecommission } from "./decommission.js";
 import { initializeSoloInstance } from "./init.js";
 
@@ -25,7 +26,7 @@ function parseArgs(argv: string[]) {
 }
 
 function printUsage() {
-  console.log(`solilu management CLI
+  console.log(`solilu v${APP_VERSION} management CLI
 
 Commands:
   init --username <name> [--display-name <name>] [--site-name <name>] [--contact-email <email>] [--lang <ja|en>] [--timezone <IANA>]
