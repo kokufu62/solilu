@@ -2,8 +2,10 @@ import { startAuthentication, startRegistration } from "@simplewebauthn/browser"
 import { getClientMessages } from "../../i18n/client.js";
 import { sanitizeMp4RangeReader } from "../../media/video-mp4.js";
 import { sanitizeWebmBuffer } from "../../media/video-webm.js";
+import { initPostFormLoadingSpinners, setButtonLoading } from "./button-loading.js";
 
 const cm = getClientMessages();
+initPostFormLoadingSpinners();
 
 function setAuthStatus(message: string, isError = false) {
   const el = document.getElementById("auth-status");
@@ -18,7 +20,7 @@ function setAuthStatus(message: string, isError = false) {
 const loginBtn = document.getElementById("btn-passkey-login") as HTMLButtonElement | null;
 if (loginBtn) {
   loginBtn.addEventListener("click", async () => {
-    loginBtn.disabled = true;
+    setButtonLoading(loginBtn, true, { disableButton: true });
     try {
       setAuthStatus(cm.waitingPasskeyAuth);
       const optRes = await fetch("/admin/auth/login/options", { method: "POST" });
@@ -41,7 +43,7 @@ if (loginBtn) {
       window.location.href = "/admin/compose";
     } catch (err) {
       setAuthStatus(err instanceof Error ? err.message : String(err), true);
-      loginBtn.disabled = false;
+      setButtonLoading(loginBtn, false);
     }
   });
 }
@@ -50,7 +52,7 @@ if (loginBtn) {
 const setupBtn = document.getElementById("btn-passkey-setup") as HTMLButtonElement | null;
 if (setupBtn) {
   setupBtn.addEventListener("click", async () => {
-    setupBtn.disabled = true;
+    setButtonLoading(setupBtn, true, { disableButton: true });
     const setupToken = setupBtn.dataset.setupToken ?? "";
     const labelInput = document.getElementById("setup-passkey-label") as HTMLInputElement | null;
     const label = labelInput?.value?.trim() || "Primary Passkey";
@@ -80,7 +82,7 @@ if (setupBtn) {
       window.location.href = "/admin/compose";
     } catch (err) {
       setAuthStatus(err instanceof Error ? err.message : String(err), true);
-      setupBtn.disabled = false;
+      setButtonLoading(setupBtn, false);
     }
   });
 }
@@ -89,7 +91,7 @@ if (setupBtn) {
 const addPasskeyBtn = document.getElementById("btn-add-passkey") as HTMLButtonElement | null;
 if (addPasskeyBtn) {
   addPasskeyBtn.addEventListener("click", async () => {
-    addPasskeyBtn.disabled = true;
+    setButtonLoading(addPasskeyBtn, true, { disableButton: true });
     const csrfToken = addPasskeyBtn.dataset.csrfToken ?? "";
     const labelInput = document.getElementById("add-passkey-label") as HTMLInputElement | null;
     const label = labelInput?.value?.trim() || "Backup Passkey";
@@ -125,7 +127,7 @@ if (addPasskeyBtn) {
       window.location.href = `/admin?msg=${encodeURIComponent(cm.passkeyAdded)}`;
     } catch (err) {
       setAuthStatus(err instanceof Error ? err.message : String(err), true);
-      addPasskeyBtn.disabled = false;
+      setButtonLoading(addPasskeyBtn, false);
     }
   });
 }
@@ -683,7 +685,7 @@ if (imageInput && addImagesBtn && previewList) {
       if (isUploadingVideos) return;
       isUploadingVideos = true;
       hideWarning();
-      if (publishBtn) publishBtn.disabled = true;
+      if (publishBtn) setButtonLoading(publishBtn, true, { disableButton: true });
       addImagesBtn.disabled = true;
       addImagesBtn.classList.add("opacity-50");
 
@@ -841,7 +843,10 @@ if (imageInput && addImagesBtn && previewList) {
           err instanceof Error ? err.message : cm.videoUploadFailed,
           true,
         );
-        if (publishBtn) publishBtn.disabled = !navigator.onLine;
+        if (publishBtn) {
+          setButtonLoading(publishBtn, false);
+          publishBtn.disabled = !navigator.onLine;
+        }
         addImagesBtn.disabled = selectedItems.length >= MAX_MEDIA;
         addImagesBtn.classList.toggle("opacity-50", addImagesBtn.disabled);
       }

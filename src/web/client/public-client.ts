@@ -1,7 +1,9 @@
 // Public UI interactions: right-side slide-in drawer, handle copy, native <dialog> modals/lightbox, SW registration.
 import { getClientMessages } from "../../i18n/client.js";
+import { initPostFormLoadingSpinners } from "./button-loading.js";
 
 const cm = getClientMessages();
+initPostFormLoadingSpinners();
 
 const drawer = document.getElementById("solilu-drawer");
 const backdrop = document.getElementById("solilu-drawer-backdrop");
@@ -178,9 +180,14 @@ document.addEventListener("click", async (event) => {
   }
 });
 
-// Clear lightbox image src on close to avoid dangling requests
+// Clear lightbox image src on close and close whenever clicking anywhere outside the image
 const lightboxDialog = document.getElementById("solilu-lightbox") as HTMLDialogElement | null;
 if (lightboxDialog) {
+  lightboxDialog.addEventListener("click", (event) => {
+    if (event.target === lightboxDialog) {
+      lightboxDialog.close();
+    }
+  });
   lightboxDialog.addEventListener("close", () => {
     const img = document.getElementById("solilu-lightbox-img") as HTMLImageElement | null;
     if (img) {
