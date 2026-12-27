@@ -16,7 +16,6 @@ export interface ClientMessages {
   uploadingVideo: (percent: number) => string;
   publishingPost: string;
   videoUploadFailed: string;
-  noAltText: string;
   loadMore: string;
   loadingMore: string;
   passkeyAdded: string;
@@ -41,7 +40,6 @@ const JA_CLIENT: ClientMessages = {
   uploadingVideo: (percent) => `動画をアップロード中... ${percent}%`,
   publishingPost: "投稿中...",
   videoUploadFailed: "動画のアップロードに失敗しました",
-  noAltText: "代替テキストなし",
   loadMore: "もっと見る",
   loadingMore: "読み込み中...",
   passkeyAdded: "Passkey を追加しました",
@@ -66,7 +64,6 @@ const EN_CLIENT: ClientMessages = {
   uploadingVideo: (percent) => `Uploading video... ${percent}%`,
   publishingPost: "Publishing...",
   videoUploadFailed: "Failed to upload video",
-  noAltText: "No alt text",
   loadMore: "Load more",
   loadingMore: "Loading...",
   passkeyAdded: "Passkey added",
