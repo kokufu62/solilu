@@ -170,6 +170,26 @@ describe("Security: Markdown rendering, hashtag extraction & XSS sanitization", 
     expect(html).toContain("<small>note</small>");
     expect(html).toContain("<u>under</u>");
   });
+
+  it("preserves single line breaks, paragraph gaps, and multiple blank lines without altering fenced code blocks", () => {
+    const origin = "https://solilu.example";
+    expect(renderMarkdownToSafeHtml("A\nB", origin)).toBe("<p>A<br />B</p>");
+    expect(renderMarkdownToSafeHtml("A\n\nB", origin)).toBe("<p>A</p>\n<p>B</p>");
+    expect(renderMarkdownToSafeHtml("A\n\n\nB", origin)).toBe("<p>A</p>\n<br /><p>B</p>");
+    expect(renderMarkdownToSafeHtml("A\r\n\r\n\r\n\r\nB", origin)).toBe(
+      "<p>A</p>\n<br /><br /><p>B</p>",
+    );
+    expect(renderMarkdownToSafeHtml("A\n \n \nB", origin)).toBe("<p>A</p>\n<br /><p>B</p>");
+    expect(renderMarkdownToSafeHtml("A\n\n\n- item 1\n- item 2", origin)).toBe(
+      "<p>A</p>\n<br /><ul>\n<li>item 1</li>\n<li>item 2</li>\n</ul>",
+    );
+    expect(renderMarkdownToSafeHtml("```\nline1\n\n\nline2\n```", origin)).toBe(
+      "<pre><code>line1\n\n\nline2\n</code></pre>",
+    );
+    // Caps excessive blank lines safely
+    const capped = renderMarkdownToSafeHtml(`A${"\n".repeat(30)}B`, origin);
+    expect((capped.match(/<br \/>/g) ?? []).length).toBe(10);
+  });
 });
 
 describe("Security: Hardening regressions (Node 22 safeFetch, path traversal, returnTo, rate-limit IP)", () => {
