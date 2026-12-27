@@ -250,6 +250,40 @@
   @apply my-2 list-decimal pl-5;
 }
 
+.prose-solilu strong {
+  @apply font-bold;
+}
+
+.prose-solilu del,
+.prose-solilu s {
+  @apply line-through opacity-75;
+}
+
+.prose-solilu u {
+  @apply underline decoration-stone-400 underline-offset-2;
+}
+
+.prose-solilu small {
+  @apply text-[0.85em] text-stone-500;
+}
+
+.prose-solilu sup,
+.prose-solilu sub {
+  @apply text-[0.75em] leading-none;
+}
+
+.prose-solilu ruby {
+  ruby-align: center;
+}
+
+.prose-solilu ruby rt {
+  @apply text-[0.62em] font-normal text-stone-500;
+}
+
+.prose-solilu hr {
+  @apply my-3 border-0 border-t border-green-200;
+}
+
 dialog::backdrop {
   @apply bg-stone-950/70 backdrop-blur-xs;
 }

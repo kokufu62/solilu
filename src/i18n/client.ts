@@ -19,6 +19,9 @@ export interface ClientMessages {
   loadMore: string;
   loadingMore: string;
   passkeyAdded: string;
+  previewEmpty: string;
+  previewOffline: string;
+  previewError: string;
 }
 
 const JA_CLIENT: ClientMessages = {
@@ -43,6 +46,9 @@ const JA_CLIENT: ClientMessages = {
   loadMore: "もっと見る",
   loadingMore: "読み込み中...",
   passkeyAdded: "Passkey を追加しました",
+  previewEmpty: "本文を入力するとここに表示プレビューが出ます",
+  previewOffline: "オフラインのためプレビューを表示できません",
+  previewError: "プレビューの取得に失敗しました",
 };
 
 const EN_CLIENT: ClientMessages = {
@@ -67,6 +73,9 @@ const EN_CLIENT: ClientMessages = {
   loadMore: "Load more",
   loadingMore: "Loading...",
   passkeyAdded: "Passkey added",
+  previewEmpty: "Type something above to see a live preview",
+  previewOffline: "Preview is unavailable while offline",
+  previewError: "Failed to render preview",
 };
 
 export function getClientMessages(): ClientMessages {
