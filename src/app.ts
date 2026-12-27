@@ -1,3 +1,4 @@
+import type { DocumentLoader } from "@fedify/fedify";
 import { federation as fedifyHonoMiddleware } from "@fedify/hono";
 import { Hono } from "hono";
 import { createAppFederation, type AppFederation } from "./ap/federation.js";
@@ -26,6 +27,7 @@ export function createApp(
   options: {
     mediaStorage?: MediaStorage;
     autoProcessLocalQueue?: boolean;
+    documentLoader?: DocumentLoader;
     remoteFollowFetch?: typeof fetch;
     validateRemoteFollowUrl?: (url: string) => Promise<unknown>;
   } = {},
@@ -41,6 +43,7 @@ export function createApp(
 
   const { federation, localQueue } = createAppFederation(dbCtx, config, {
     autoProcessLocalQueue: options.autoProcessLocalQueue,
+    documentLoader: options.documentLoader,
   });
   const mediaStorage = options.mediaStorage ?? createMediaStorage(config);
 
@@ -186,7 +189,10 @@ export function createApp(
   registerInternalRoutes(app, dbCtx, config, federation);
   registerPwaAndStaticRoutes(app, dbCtx);
   registerFeedRoutes(app, dbCtx, config);
-  registerAdminRoutes(app, dbCtx, config, federation, mediaStorage);
+  registerAdminRoutes(app, dbCtx, config, federation, mediaStorage, {
+    remoteFollowFetch: options.remoteFollowFetch,
+    validateRemoteFollowUrl: options.validateRemoteFollowUrl,
+  });
   registerPublicRoutes(app, dbCtx, config, mediaStorage, {
     remoteFollowFetch: options.remoteFollowFetch,
     validateRemoteFollowUrl: options.validateRemoteFollowUrl,
