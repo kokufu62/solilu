@@ -238,6 +238,19 @@ export interface Messages {
   visibilityFollowers: string;
   publishButton: string;
   updateButton: string;
+  formatInsertPlaceholder: string;
+  formatBold: string;
+  formatItalic: string;
+  formatStrike: string;
+  formatUnderline: string;
+  formatRuby: string;
+  formatSmall: string;
+  formatSup: string;
+  formatSub: string;
+  formatQuote: string;
+  formatCode: string;
+  formatHr: string;
+  previewButton: string;
 
   // Admin Settings
   adminTitle: string;
@@ -383,6 +396,19 @@ const JA_MESSAGES: Messages = {
   visibilityFollowers: "🔒 フォロワー",
   publishButton: "投稿",
   updateButton: "更新",
+  formatInsertPlaceholder: "装飾を挿入",
+  formatBold: "太字 (**...**)",
+  formatItalic: "斜体 (*...*)",
+  formatStrike: "打ち消し線 (~~...~~)",
+  formatUnderline: "下線 (<u>)",
+  formatRuby: "ルビ (<ruby>)",
+  formatSmall: "小文字 (<small>)",
+  formatSup: "上付き (<sup>)",
+  formatSub: "下付き (<sub>)",
+  formatQuote: "引用 (> )",
+  formatCode: "コード (`...`)",
+  formatHr: "区切り線 (---)",
+  previewButton: "プレビュー",
 
   adminTitle: "管理",
   adminHeading: "管理・設定",
@@ -535,6 +561,19 @@ const EN_MESSAGES: Messages = {
   visibilityFollowers: "🔒 Followers",
   publishButton: "Post",
   updateButton: "Update",
+  formatInsertPlaceholder: "Insert format",
+  formatBold: "Bold (**...**)",
+  formatItalic: "Italic (*...*)",
+  formatStrike: "Strikethrough (~~...~~)",
+  formatUnderline: "Underline (<u>)",
+  formatRuby: "Ruby (<ruby>)",
+  formatSmall: "Small (<small>)",
+  formatSup: "Superscript (<sup>)",
+  formatSub: "Subscript (<sub>)",
+  formatQuote: "Quote (> )",
+  formatCode: "Code (`...`)",
+  formatHr: "Divider (---)",
+  previewButton: "Preview",
 
   adminTitle: "Settings",
   adminHeading: "Settings",

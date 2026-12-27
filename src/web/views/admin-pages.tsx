@@ -79,6 +79,69 @@ export function AdminSetupPage({
   );
 }
 
+function FormattingToolbarAndPreview({ locale }: { locale: string }) {
+  const t = getMessages(locale);
+  return (
+    <div class="space-y-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <select
+          id="composer-format-select"
+          aria-label={t.formatInsertPlaceholder}
+          title={t.formatInsertPlaceholder}
+          class="solilu-select h-8 cursor-pointer rounded-lg border border-green-200 bg-white text-[11.5px] font-medium text-stone-600 focus:border-green-500 focus:outline-none"
+        >
+          <option value="" selected>
+            {t.formatInsertPlaceholder}
+          </option>
+          <option value="bold">{t.formatBold}</option>
+          <option value="italic">{t.formatItalic}</option>
+          <option value="strike">{t.formatStrike}</option>
+          <option value="underline">{t.formatUnderline}</option>
+          <option value="ruby">{t.formatRuby}</option>
+          <option value="small">{t.formatSmall}</option>
+          <option value="sup">{t.formatSup}</option>
+          <option value="sub">{t.formatSub}</option>
+          <option value="quote">{t.formatQuote}</option>
+          <option value="code">{t.formatCode}</option>
+          <option value="hr">{t.formatHr}</option>
+        </select>
+
+        <button
+          id="btn-toggle-preview"
+          type="button"
+          aria-pressed="false"
+          aria-controls="composer-preview-panel"
+          class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-green-200 bg-white px-2.5 text-[11.5px] font-medium text-stone-600 transition hover:bg-green-50 hover:text-green-900"
+        >
+          <svg
+            class="h-3.5 w-3.5 shrink-0"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            aria-hidden="true"
+          >
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              d="M2.25 12s3.75-7 9.75-7 9.75 7 9.75 7-3.75 7-9.75 7-9.75-7-9.75-7Z"
+            />
+            <circle cx="12" cy="12" r="3" />
+          </svg>
+          <span class="solilu-label">{t.previewButton}</span>
+        </button>
+      </div>
+
+      <div
+        id="composer-preview-panel"
+        class="hidden rounded-xl border border-green-200/80 bg-green-50/20 px-3 py-2.5"
+      >
+        <div id="composer-preview-body" class="prose-solilu text-[13.5px] text-stone-700" />
+      </div>
+    </div>
+  );
+}
+
 /**
  * Dedicated posting / composing screen (/admin/compose)
  */
@@ -180,6 +243,8 @@ export function AdminComposePage({
             aria-label={t.contentAriaLabel}
             class="w-full rounded-xl border border-green-200 bg-white px-3 py-2 text-[13.5px] leading-relaxed text-stone-700 placeholder:text-stone-400 focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-200"
           />
+
+          <FormattingToolbarAndPreview locale={settings.locale} />
 
           <input
             id="composer-images"
@@ -584,7 +649,7 @@ export function AdminSettingsPage({
             <span>{t.serverIcon}</span>
             <div class="mt-1.5 flex items-center gap-3">
               <img
-                src={settings.siteIconUrl || "/icons/solilu-mark.svg?v=33"}
+                src={settings.siteIconUrl || "/icons/solilu-mark.svg?v=34"}
                 alt=""
                 width="40"
                 height="40"
@@ -870,6 +935,7 @@ export function AdminEditPostPage({
       actorRow={actorRow}
       origin={origin}
       isAdmin
+      includeAdminScript
       activeNav="compose"
     >
       <div class="mb-4">
@@ -899,6 +965,7 @@ export function AdminEditPostPage({
             class="w-full rounded-xl border border-green-200 px-3 py-1.5 text-xs text-stone-700 focus:border-green-500 focus:outline-none"
           />
           <textarea
+            id="composer-content"
             name="content_markdown"
             rows={5}
             aria-label={t.contentAriaLabel}
@@ -906,6 +973,7 @@ export function AdminEditPostPage({
           >
             {post.contentMarkdown}
           </textarea>
+          <FormattingToolbarAndPreview locale={settings.locale} />
           <div class="flex items-center justify-between pt-1">
             <label class="flex items-center gap-1.5 text-xs text-stone-600">
               <input
