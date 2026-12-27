@@ -833,4 +833,101 @@ describe("ActivityPub protocol, guardrails, GUI, PWA, and feeds", () => {
     expect(json.html).toContain("<ruby>漢字<rp>(</rp><rt>かんじ</rt><rp>)</rp></ruby>");
     expect(json.html).not.toContain("<script");
   });
+
+  it("supports separate server icon (transparent mark) and PWA app icon with fallback and independent reset", async () => {
+    const [actorRow] = await dbCtx.db.select().from(actor).limit(1);
+    const session = await createAdminSession(dbCtx, actorRow!.id);
+    const cookieHeader = `${SESSION_COOKIE_NAME}=${session.rawToken}`;
+
+    const transparentPng = await sharp({
+      create: { width: 120, height: 60, channels: 4, background: { r: 34, g: 197, b: 94, alpha: 0.5 } },
+    })
+      .png()
+      .toBuffer();
+    const filledPng = await sharp({
+      create: { width: 128, height: 128, channels: 3, background: { r: 34, g: 197, b: 94 } },
+    })
+      .png()
+      .toBuffer();
+
+    // 1. Upload both server icon and PWA app icon
+    const fd1 = new FormData();
+    fd1.append("csrf_token", session.csrfToken);
+    fd1.append("site_name", "Alice's Solilu");
+    fd1.append("site_icon", new File([new Uint8Array(transparentPng)], "mark.png", { type: "image/png" }));
+    fd1.append("site_app_icon", new File([new Uint8Array(filledPng)], "app.png", { type: "image/png" }));
+
+    const saveRes1 = await instance.app.request("https://solilu.example/admin/settings", {
+      method: "POST",
+      headers: { Cookie: cookieHeader, Origin: config.APP_ORIGIN },
+      body: fd1,
+    });
+    expect(saveRes1.status).toBe(302);
+
+    const html1 = await (await instance.app.request("https://solilu.example/")).text();
+    const iconLinkMatch = html1.match(/<link rel="icon" type="image\/png" sizes="192x192" href="([^"]+)"/);
+    const appleLinkMatch = html1.match(/<link rel="apple-touch-icon" href="([^"]+)"/);
+    expect(iconLinkMatch?.[1]).toContain("/media/site/icon-192-");
+    expect(appleLinkMatch?.[1]).toContain("/media/site/app-icon-192-");
+
+    const manifest1 = (await (
+      await instance.app.request("https://solilu.example/manifest.webmanifest")
+    ).json()) as { icons: Array<{ src: string; sizes: string; purpose: string }> };
+    expect(manifest1.icons[0]?.src).toContain("/media/site/app-icon-192-");
+    expect(manifest1.icons[1]?.src).toContain("/media/site/app-icon-512-");
+    expect(manifest1.icons[2]?.src).toContain("/media/site/app-icon-512-");
+
+    const faviconRes = await instance.app.request("https://solilu.example/favicon.ico");
+    expect(faviconRes.status).toBe(302);
+    expect(faviconRes.headers.get("location")).toBe(iconLinkMatch?.[1]);
+
+    // Verify transparent server icon retained alpha channel and 192x192 contain sizing
+    const storedMarkRes = await instance.app.request(iconLinkMatch![1]!);
+    expect(storedMarkRes.status).toBe(200);
+    const storedMarkMeta = await sharp(Buffer.from(await storedMarkRes.arrayBuffer())).metadata();
+    expect(storedMarkMeta.width).toBe(192);
+    expect(storedMarkMeta.height).toBe(192);
+    expect(storedMarkMeta.hasAlpha).toBe(true);
+
+    // 2. Reset only app icon -> manifest & apple-touch-icon fall back to server icon, old app icon purged
+    const oldAppIconUrl = appleLinkMatch![1]!;
+    const fd2 = new FormData();
+    fd2.append("csrf_token", session.csrfToken);
+    fd2.append("site_name", "Alice's Solilu");
+    fd2.append("reset_site_app_icon", "1");
+
+    const saveRes2 = await instance.app.request("https://solilu.example/admin/settings", {
+      method: "POST",
+      headers: { Cookie: cookieHeader, Origin: config.APP_ORIGIN },
+      body: fd2,
+    });
+    expect(saveRes2.status).toBe(302);
+    expect((await instance.app.request(oldAppIconUrl)).status).toBe(404);
+
+    const manifest2 = (await (
+      await instance.app.request("https://solilu.example/manifest.webmanifest")
+    ).json()) as { icons: Array<{ src: string }> };
+    expect(manifest2.icons[0]?.src).toContain("/media/site/icon-192-");
+    expect(manifest2.icons[1]?.src).toContain("/media/site/icon-512-");
+
+    // 3. Reset server icon -> returns to built-in default icons
+    const fd3 = new FormData();
+    fd3.append("csrf_token", session.csrfToken);
+    fd3.append("site_name", "Alice's Solilu");
+    fd3.append("reset_site_icon", "1");
+
+    const saveRes3 = await instance.app.request("https://solilu.example/admin/settings", {
+      method: "POST",
+      headers: { Cookie: cookieHeader, Origin: config.APP_ORIGIN },
+      body: fd3,
+    });
+    expect(saveRes3.status).toBe(302);
+
+    const manifest3 = (await (
+      await instance.app.request("https://solilu.example/manifest.webmanifest")
+    ).json()) as { icons: Array<{ src: string }> };
+    expect(manifest3.icons[0]?.src).toBe("/icons/icon-192.png");
+    expect(manifest3.icons[1]?.src).toBe("/icons/icon-512.png");
+    expect(manifest3.icons[2]?.src).toBe("/icons/icon-maskable-512.png");
+  });
 });

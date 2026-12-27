@@ -307,6 +307,7 @@ export interface Messages {
   customColorLabel: string;
   themePresets: ReadonlyArray<{ hex: string; label: string }>;
   serverIcon: string;
+  appIcon: string;
   resetToDefault: string;
   showSensitiveWithoutCwLabel: string;
   legalHeading: string;
@@ -509,7 +510,8 @@ const JA_MESSAGES: Messages = {
     { hex: "#f59e0b", label: "アンバー" },
     { hex: "#64748b", label: "スレート" },
   ],
-  serverIcon: "サーバーアイコン",
+  serverIcon: "サーバーアイコン（透過推奨）",
+  appIcon: "アプリアイコン（PWA 用）",
   resetToDefault: "デフォルトに戻す",
   showSensitiveWithoutCwLabel: "CW 未入力かつセンシティブ ON の投稿は本文をそのまま表示",
   legalHeading: "規約・ポリシー",
@@ -711,7 +713,8 @@ const EN_MESSAGES: Messages = {
     { hex: "#f59e0b", label: "Amber" },
     { hex: "#64748b", label: "Slate" },
   ],
-  serverIcon: "Server icon",
+  serverIcon: "Server icon (transparent)",
+  appIcon: "App icon (PWA)",
   resetToDefault: "Reset to default",
   showSensitiveWithoutCwLabel: "Show post body directly when CW is empty and Sensitive is ON",
   legalHeading: "About & Privacy",
