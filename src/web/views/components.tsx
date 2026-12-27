@@ -149,7 +149,7 @@ export function ProfileCard({
 export function PostCard({
   post,
   actorRow: _actorRow,
-  origin: _origin,
+  origin,
   locale = "ja",
   timezone = "Asia/Tokyo",
   isAdmin = false,
@@ -340,8 +340,8 @@ export function PostCard({
           )}
         </a>
 
-        {isAdmin && csrfToken && (
-          <div class="-mr-1 flex items-center gap-0.5">
+        <div class="-mr-1 flex items-center gap-0.5">
+          {isAdmin && csrfToken && (
             <a
               href={`/admin/compose?replyTo=${encodeURIComponent(post.id)}&returnTo=${encodeURIComponent(returnTo)}`}
               aria-label={t.replyToThread}
@@ -363,51 +363,62 @@ export function PostCard({
                 />
               </svg>
             </a>
+          )}
 
-            <details data-post-menu class="relative">
-              <summary
-                aria-label={t.menu}
-                title={t.menu}
-                class="flex h-6 w-6 cursor-pointer list-none items-center justify-center rounded-md text-stone-400 transition hover:bg-green-50 hover:text-green-700 [&::-webkit-details-marker]:hidden"
+          <details data-post-menu class="relative">
+            <summary
+              aria-label={t.menu}
+              title={t.menu}
+              class="flex h-6 w-6 cursor-pointer list-none items-center justify-center rounded-md text-stone-400 transition hover:bg-green-50 hover:text-green-700 [&::-webkit-details-marker]:hidden"
+            >
+              <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor">
+                <circle cx="5" cy="12" r="1.8" />
+                <circle cx="12" cy="12" r="1.8" />
+                <circle cx="19" cy="12" r="1.8" />
+              </svg>
+            </summary>
+
+            <div class="absolute right-0 bottom-full z-20 mb-1.5 w-36 overflow-hidden rounded-xl border border-green-200 bg-white py-1 text-xs shadow-lg">
+              <a
+                href={`/posts/${post.id}`}
+                class="flex items-center gap-2 whitespace-nowrap px-3 py-2 text-stone-700 hover:bg-green-50 hover:text-green-900"
               >
-                <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor">
-                  <circle cx="5" cy="12" r="1.8" />
-                  <circle cx="12" cy="12" r="1.8" />
-                  <circle cx="19" cy="12" r="1.8" />
-                </svg>
-              </summary>
-
-              <div class="absolute right-0 bottom-full z-20 mb-1.5 w-32 overflow-hidden rounded-xl border border-green-200 bg-white py-1 text-xs shadow-lg">
-                <a
-                  href={`/posts/${post.id}`}
-                  class="flex items-center gap-2 px-3 py-2 text-stone-700 hover:bg-green-50 hover:text-green-900"
-                >
-                  {t.thread}
-                </a>
-                <a
-                  href={`/admin/posts/${post.id}/edit?returnTo=${encodeURIComponent(returnTo)}`}
-                  class="flex items-center gap-2 px-3 py-2 text-stone-700 hover:bg-green-50 hover:text-green-900"
-                >
-                  {t.edit}
-                </a>
-                <form
-                  method="post"
-                  action={`/admin/posts/${post.id}/delete`}
-                  onsubmit={`return confirm(${JSON.stringify(t.confirmDeletePost)})`}
-                >
-                  <input type="hidden" name="csrf_token" value={csrfToken} />
-                  <input type="hidden" name="return_to" value={returnTo} />
-                  <button
-                    type="submit"
-                    class="flex w-full items-center gap-2 px-3 py-2 text-left text-red-600 hover:bg-red-50"
+                {t.thread}
+              </a>
+              <button
+                type="button"
+                data-copy-url={`${origin.replace(/\/+$/, "")}/posts/${post.id}`}
+                class="flex w-full cursor-pointer items-center gap-2 whitespace-nowrap px-3 py-2 text-left text-stone-700 hover:bg-green-50 hover:text-green-900"
+              >
+                {t.copyUrl}
+              </button>
+              {isAdmin && csrfToken && (
+                <>
+                  <a
+                    href={`/admin/posts/${post.id}/edit?returnTo=${encodeURIComponent(returnTo)}`}
+                    class="flex items-center gap-2 whitespace-nowrap px-3 py-2 text-stone-700 hover:bg-green-50 hover:text-green-900"
                   >
-                    {t.delete}
-                  </button>
-                </form>
-              </div>
-            </details>
-          </div>
-        )}
+                    {t.edit}
+                  </a>
+                  <form
+                    method="post"
+                    action={`/admin/posts/${post.id}/delete`}
+                    onsubmit={`return confirm(${JSON.stringify(t.confirmDeletePost)})`}
+                  >
+                    <input type="hidden" name="csrf_token" value={csrfToken} />
+                    <input type="hidden" name="return_to" value={returnTo} />
+                    <button
+                      type="submit"
+                      class="flex w-full items-center gap-2 whitespace-nowrap px-3 py-2 text-left text-red-600 hover:bg-red-50"
+                    >
+                      {t.delete}
+                    </button>
+                  </form>
+                </>
+              )}
+            </div>
+          </details>
+        </div>
       </footer>
     </article>
   );
