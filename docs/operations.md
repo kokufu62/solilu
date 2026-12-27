@@ -75,7 +75,19 @@ gcloud tasks list \
 
 ---
 
-## 4. ドメインブロック運用
+## 4. 依存パッケージの脆弱性監視
+
+`solilu` では以下の 2 段構えで依存ライブラリの脆弱性を自動検知できます：
+
+1. **GitHub Actions 週次監査（[`.github/workflows/security-audit.yml`](../.github/workflows/security-audit.yml)）**:
+   - 毎週月曜 09:00 JST（および手動 `workflow_dispatch`）に本番依存パッケージへ `pnpm audit --prod --audit-level=moderate` を実行します。
+   - 脆弱性を検出した場合のみ `security` ラベル付きの Issue を自動作成（すでに Open な Issue がある場合は重複作成せず、変化時のみ更新・解消時は自動クローズ）します。
+2. **Dependabot Alerts / Security Updates**:
+   - GitHub リポジトリの **Settings → Code security** で **Dependabot alerts** と **Dependabot security updates** を有効化しておくと、リアルタイム通知および修正 PR の自動作成も利用できます。
+
+---
+
+## 5. ドメインブロック運用
 
 迷惑行為のあるリモートドメインを拒否したい場合は、管理画面（`/admin`）→「高度な設定 → ドメインブロック」からドメイン名（例: `spam.example`）を追加します。
 
@@ -84,7 +96,7 @@ gcloud tasks list \
 
 ---
 
-## 5. 安全なサーバー退役手順（2 段階遷移）
+## 6. 安全なサーバー退役手順（2 段階遷移）
 
 将来サーバーを閉じる際、リモートサーバー側にゾンビアカウントを残さないため、管理 CLI の 2 段階退役コマンド（`--confirm-origin` 必須）を使用します。
 

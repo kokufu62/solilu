@@ -1,0 +1,141 @@
+name: Security Audit
+
+on:
+  schedule:
+    # Every Monday at 09:00 JST (00:00 UTC)
+    - cron: "0 0 * * 1"
+  workflow_dispatch:
+    inputs:
+      audit_level:
+        description: "Minimum vulnerability severity to report"
+        required: false
+        default: "moderate"
+        type: choice
+        options:
+          - moderate
+          - high
+          - critical
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: security-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    name: Production Dependency Vulnerability Audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+
+      - name: Run pnpm audit (production dependencies)
+        env:
+          AUDIT_LEVEL: ${{ inputs.audit_level || 'moderate' }}
+        run: |
+          set +e
+          pnpm audit --prod --audit-level="${AUDIT_LEVEL}" --json > audit-report.json
+          AUDIT_EXIT=$?
+          echo "pnpm audit exited with code ${AUDIT_EXIT}"
+          # Parse and format the JSON report (exits non-zero if pnpm audit failed to produce valid JSON)
+          node scripts/format-security-audit.mjs audit-report.json "${AUDIT_LEVEL}" > formatted-audit.json
+
+      - name: Create, update, or close security audit issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const { execFileSync } = require("node:child_process");
+
+            const result = JSON.parse(fs.readFileSync("formatted-audit.json", "utf8"));
+            const repo = process.env.GITHUB_REPOSITORY;
+
+            function gh(args) {
+              return execFileSync("gh", args, { encoding: "utf8" }).trim();
+            }
+
+            // Ensure "security" label exists (ignore error if it already exists)
+            try {
+              gh(["label", "create", "security", "--repo", repo, "--color", "d73a4a", "--description", "Dependency security vulnerability alerts"]);
+            } catch {
+              // already exists
+            }
+
+            const existingRaw = gh([
+              "issue", "list",
+              "--repo", repo,
+              "--state", "open",
+              "--label", "security",
+              "--limit", "20",
+              "--json", "number,title,body",
+            ]);
+            const existingIssues = JSON.parse(existingRaw || "[]");
+            const tracked = existingIssues.find(
+              (issue) => typeof issue.body === "string" && issue.body.includes("<!-- solilu-security-audit -->"),
+            );
+
+            if (result.count === 0) {
+              if (tracked) {
+                gh([
+                  "issue", "close", String(tracked.number),
+                  "--repo", repo,
+                  "--comment", "定期セキュリティ監査で該当レベルの脆弱性が 0 件になったため自動クローズします。",
+                ]);
+                console.log(`Closed resolved security issue #${tracked.number}.`);
+              } else {
+                console.log("No production vulnerabilities found at or above threshold.");
+              }
+              process.exit(0);
+            }
+
+            fs.writeFileSync("issue-body.md", result.body, "utf8");
+
+            if (!tracked) {
+              const createdUrl = gh([
+                "issue", "create",
+                "--repo", repo,
+                "--label", "security",
+                "--title", result.title,
+                "--body-file", "issue-body.md",
+              ]);
+              console.log(`Created security audit issue: ${createdUrl}`);
+              process.exit(0);
+            }
+
+            const prevMatch = /<!-- audit-fingerprint: (.*?) -->/.exec(tracked.body || "");
+            const prevFingerprint = prevMatch ? prevMatch[1] : "";
+
+            if (prevFingerprint === result.fingerprint && tracked.title === result.title) {
+              console.log(`Security issue #${tracked.number} is already up to date (no changes).`);
+              process.exit(0);
+            }
+
+            gh([
+              "issue", "edit", String(tracked.number),
+              "--repo", repo,
+              "--title", result.title,
+              "--body-file", "issue-body.md",
+            ]);
+            gh([
+              "issue", "comment", String(tracked.number),
+              "--repo", repo,
+              "--body", `検出された脆弱性一覧に変化があったため Issue 本文を最新化しました（現在 ${result.count} 件）。`,
+            ]);
+            console.log(`Updated security issue #${tracked.number}.`);
+          '
