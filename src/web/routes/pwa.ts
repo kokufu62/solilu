@@ -27,9 +27,10 @@ export function registerPwaAndStaticRoutes(app: Hono, dbCtx: DatabaseContext): v
     const shortName = name.length > 12 ? name.slice(0, 12) : name;
     const themeColor = settings?.themeColor || "#22c55e";
     const backgroundColor = settings?.colorMode === "dark" ? "#111312" : "#f4fbf6";
-    const icon192 = settings?.siteIconUrl || "/icons/icon-192.png";
-    const icon512 = settings?.siteIcon512Url || "/icons/icon-512.png";
-    const iconMaskable512 = settings?.siteIcon512Url || "/icons/icon-maskable-512.png";
+    const icon192 = settings?.siteAppIconUrl || settings?.siteIconUrl || "/icons/icon-192.png";
+    const icon512 = settings?.siteAppIcon512Url || settings?.siteIcon512Url || "/icons/icon-512.png";
+    const iconMaskable512 =
+      settings?.siteAppIcon512Url || settings?.siteIcon512Url || "/icons/icon-maskable-512.png";
 
     const manifest = {
       name,

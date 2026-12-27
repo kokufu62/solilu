@@ -1,13 +1,13 @@
-const CACHE_VERSION = "solilu-v37";
+const CACHE_VERSION = "solilu-v38";
 const APP_SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const PAGES_CACHE = `${CACHE_VERSION}-pages`;
 
 const APP_SHELL_URLS = [
-  "/styles.css?v=37",
-  "/assets/public-client.js?v=37",
-  "/icons/solilu-mark.svg?v=37",
-  "/icons/icon-192.png?v=37",
-  "/icons/icon-512.png?v=37",
+  "/styles.css?v=38",
+  "/assets/public-client.js?v=38",
+  "/icons/solilu-mark.svg?v=38",
+  "/icons/icon-192.png?v=38",
+  "/icons/icon-512.png?v=38",
 ];
 
 // Paths and Accept headers that MUST NEVER be cached by the Service Worker (per SPEC.md)

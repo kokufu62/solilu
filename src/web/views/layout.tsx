@@ -49,8 +49,9 @@ export function Layout({
       ? settings.colorMode
       : "system";
   const hasCustomIcon = Boolean(settings.siteIconUrl);
-  const brandIconUrl = settings.siteIconUrl || "/icons/solilu-mark.svg?v=37";
-  const appleTouchIconUrl = settings.siteIconUrl || "/icons/icon-192.png?v=37";
+  const brandIconUrl = settings.siteIconUrl || "/icons/solilu-mark.svg?v=38";
+  const appleTouchIconUrl =
+    settings.siteAppIconUrl || settings.siteIconUrl || "/icons/icon-192.png?v=38";
   const showFab = isAdmin && activeNav !== "compose";
   const hasAdvancedFilter = Boolean(filter.from || filter.to || filter.sort === "asc");
   const hasAnyFilter = Boolean(filter.q || hasAdvancedFilter);
@@ -72,7 +73,7 @@ export function Layout({
             height="36"
             class={
               hasCustomIcon
-                ? "h-9 w-9 shrink-0 rounded-xl object-cover shadow-xs"
+                ? "h-9 w-9 shrink-0 rounded-xl object-contain"
                 : "h-8 w-8 shrink-0"
             }
           />
@@ -313,7 +314,7 @@ export function Layout({
           title={`${settings.siteName} RSS Feed`}
           href="/rss.xml"
         />
-        <link rel="stylesheet" href="/styles.css?v=37" />
+        <link rel="stylesheet" href="/styles.css?v=38" />
       </head>
       <body class="min-h-screen flex flex-col">
         {/* Mobile/Tablet sticky header with hamburger button on the right */}
@@ -330,7 +331,7 @@ export function Layout({
                 height="32"
                 class={
                   hasCustomIcon
-                    ? "h-8 w-8 shrink-0 rounded-lg object-cover shadow-xs"
+                    ? "h-8 w-8 shrink-0 rounded-lg object-contain"
                     : "h-7 w-7 shrink-0"
                 }
               />
@@ -425,8 +426,8 @@ export function Layout({
           />
         </dialog>
 
-        <script src="/assets/public-client.js?v=37" defer />
-        {includeAdminScript && <script src="/assets/admin-client.js?v=37" defer />}
+        <script src="/assets/public-client.js?v=38" defer />
+        {includeAdminScript && <script src="/assets/admin-client.js?v=38" defer />}
       </body>
     </html>
     </>

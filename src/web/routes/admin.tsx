@@ -1498,22 +1498,36 @@ export function registerAdminRoutes(
     const showSensitiveWithoutCw =
       form.show_sensitive_without_cw === "1" || form.show_sensitive_without_cw === "on";
     const resetSiteIcon = form.reset_site_icon === "1" || form.reset_site_icon === "on";
+    const resetSiteAppIcon =
+      form.reset_site_app_icon === "1" || form.reset_site_app_icon === "on";
 
     let processedSiteIcon: Awaited<ReturnType<typeof processUploadedSiteIcon>> | undefined;
-    if (form.site_icon instanceof File && form.site_icon.size > 0) {
-      try {
+    let processedSiteAppIcon: Awaited<ReturnType<typeof processUploadedSiteIcon>> | undefined;
+    try {
+      if (form.site_icon instanceof File && form.site_icon.size > 0) {
         processedSiteIcon = await processUploadedSiteIcon(
           Buffer.from(await form.site_icon.arrayBuffer()),
           form.site_icon.type,
+          { fit: "contain" },
         );
-      } catch (err) {
-        console.warn("[solilu] Site icon validation failed:", err);
-        return c.redirect("/admin?msg=" + encodeURIComponent(t.flashInvalidImage));
       }
+      if (form.site_app_icon instanceof File && form.site_app_icon.size > 0) {
+        processedSiteAppIcon = await processUploadedSiteIcon(
+          Buffer.from(await form.site_app_icon.arrayBuffer()),
+          form.site_app_icon.type,
+          { fit: "cover" },
+        );
+      }
+    } catch (err) {
+      console.warn("[solilu] Site icon validation failed:", err);
+      return c.redirect("/admin?msg=" + encodeURIComponent(t.flashInvalidImage));
     }
 
     const uploadedKeys: string[] = [];
     let siteIconPatch: { siteIconUrl: string | null; siteIcon512Url: string | null } | undefined;
+    let siteAppIconPatch:
+      | { siteAppIconUrl: string | null; siteAppIcon512Url: string | null }
+      | undefined;
 
     try {
       if (processedSiteIcon) {
@@ -1534,6 +1548,32 @@ export function registerAdminRoutes(
         };
       }
 
+      if (processedSiteAppIcon) {
+        const iconId = uuidv7();
+        const [stored192, stored512] = await Promise.all([
+          mediaStorage.put(
+            `site/app-icon-192-${iconId}.png`,
+            processedSiteAppIcon.png192,
+            "image/png",
+          ),
+          mediaStorage.put(
+            `site/app-icon-512-${iconId}.png`,
+            processedSiteAppIcon.png512,
+            "image/png",
+          ),
+        ]);
+        uploadedKeys.push(stored192.storagePath, stored512.storagePath);
+        siteAppIconPatch = {
+          siteAppIconUrl: stored192.publicUrl,
+          siteAppIcon512Url: stored512.publicUrl,
+        };
+      } else if (resetSiteAppIcon) {
+        siteAppIconPatch = {
+          siteAppIconUrl: null,
+          siteAppIcon512Url: null,
+        };
+      }
+
       const defaultLegal = getDefaultLegalMarkdown(locale);
       await dbCtx.db
         .insert(siteSettings)
@@ -1551,6 +1591,7 @@ export function registerAdminRoutes(
           aboutMarkdown: defaultLegal.aboutMarkdown,
           privacyMarkdown: defaultLegal.privacyMarkdown,
           ...(siteIconPatch ?? {}),
+          ...(siteAppIconPatch ?? {}),
           updatedAt: new Date(),
         })
         .onConflictDoUpdate({
@@ -1566,6 +1607,7 @@ export function registerAdminRoutes(
             defaultVisibility,
             showSensitiveWithoutCw,
             ...(siteIconPatch ?? {}),
+            ...(siteAppIconPatch ?? {}),
             updatedAt: new Date(),
           },
         });
@@ -1580,6 +1622,12 @@ export function registerAdminRoutes(
       const old512 = extractManagedMediaKey(prevSettings.siteIcon512Url, config, "site/");
       if (old192) await mediaStorage.delete(old192).catch(() => {});
       if (old512) await mediaStorage.delete(old512).catch(() => {});
+    }
+    if (siteAppIconPatch) {
+      const oldApp192 = extractManagedMediaKey(prevSettings.siteAppIconUrl, config, "site/");
+      const oldApp512 = extractManagedMediaKey(prevSettings.siteAppIcon512Url, config, "site/");
+      if (oldApp192) await mediaStorage.delete(oldApp192).catch(() => {});
+      if (oldApp512) await mediaStorage.delete(oldApp512).catch(() => {});
     }
 
     return c.redirect("/admin?msg=" + encodeURIComponent(t.flashSiteSettingsSaved));
