@@ -1,7 +1,9 @@
 import { encode as encodeBlurhash } from "blurhash";
 import sharp from "sharp";
+import { sanitizeMp4Buffer } from "./video-mp4.js";
+import { sanitizeWebmBuffer } from "./video-webm.js";
 
-const ALLOWED_MIME_TYPES = new Set([
+export const ALLOWED_IMAGE_MIME_TYPES = new Set([
   "image/jpeg",
   "image/png",
   "image/webp",
@@ -9,8 +11,22 @@ const ALLOWED_MIME_TYPES = new Set([
   "image/gif",
 ]);
 
-const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MiB
+export const ALLOWED_VIDEO_MIME_TYPES = new Set([
+  "video/mp4",
+  "video/webm",
+]);
+
+export const MAX_IMAGE_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MiB
+export const MAX_VIDEO_UPLOAD_BYTES = 100 * 1024 * 1024; // 100 MiB
 const MAX_DIMENSION = 2048;
+
+export function isVideoMimeType(mime?: string | null): boolean {
+  return Boolean(mime && ALLOWED_VIDEO_MIME_TYPES.has(mime.toLowerCase()));
+}
+
+export function isImageMimeType(mime?: string | null): boolean {
+  return Boolean(mime && ALLOWED_IMAGE_MIME_TYPES.has(mime.toLowerCase()));
+}
 
 export interface ProcessedImage {
   buffer: Buffer;
@@ -19,6 +35,14 @@ export interface ProcessedImage {
   width: number;
   height: number;
   blurhash: string;
+}
+
+export interface ProcessedVideo {
+  buffer: Buffer;
+  mediaType: "video/mp4" | "video/webm";
+  extension: "mp4" | "webm";
+  width: number;
+  height: number;
 }
 
 /**
@@ -32,10 +56,10 @@ export async function processUploadedImage(
   if (inputBuffer.length === 0) {
     throw new Error("Uploaded image is empty");
   }
-  if (inputBuffer.length > MAX_UPLOAD_BYTES) {
-    throw new Error(`Uploaded image exceeds maximum size of ${MAX_UPLOAD_BYTES} bytes`);
+  if (inputBuffer.length > MAX_IMAGE_UPLOAD_BYTES) {
+    throw new Error(`Uploaded image exceeds maximum size of ${MAX_IMAGE_UPLOAD_BYTES} bytes`);
   }
-  if (declaredMimeType && !ALLOWED_MIME_TYPES.has(declaredMimeType.toLowerCase())) {
+  if (declaredMimeType && !ALLOWED_IMAGE_MIME_TYPES.has(declaredMimeType.toLowerCase())) {
     throw new Error(`Unsupported image MIME type: ${declaredMimeType}`);
   }
 
@@ -100,10 +124,10 @@ export async function processUploadedSiteIcon(
   if (inputBuffer.length === 0) {
     throw new Error("Uploaded icon is empty");
   }
-  if (inputBuffer.length > MAX_UPLOAD_BYTES) {
-    throw new Error(`Uploaded icon exceeds maximum size of ${MAX_UPLOAD_BYTES} bytes`);
+  if (inputBuffer.length > MAX_IMAGE_UPLOAD_BYTES) {
+    throw new Error(`Uploaded icon exceeds maximum size of ${MAX_IMAGE_UPLOAD_BYTES} bytes`);
   }
-  if (declaredMimeType && !ALLOWED_MIME_TYPES.has(declaredMimeType.toLowerCase())) {
+  if (declaredMimeType && !ALLOWED_IMAGE_MIME_TYPES.has(declaredMimeType.toLowerCase())) {
     throw new Error(`Unsupported image MIME type: ${declaredMimeType}`);
   }
 
@@ -126,4 +150,72 @@ export async function processUploadedSiteIcon(
   ]);
 
   return { png192, png512 };
+}
+
+function detectVideoFormat(input: Buffer): "mp4" | "webm" | null {
+  if (input.length >= 12 && input.subarray(4, 8).toString("latin1") === "ftyp") {
+    return "mp4";
+  }
+  if (
+    input.length >= 4 &&
+    input[0] === 0x1a &&
+    input[1] === 0x45 &&
+    input[2] === 0xdf &&
+    input[3] === 0xa3
+  ) {
+    return "webm";
+  }
+  return null;
+}
+
+/**
+ * Validates and sanitizes an uploaded MP4 or WebM video without lossy re-encoding:
+ * - MP4: strips metadata boxes (meta/udta/uuid/etc.), non-AV tracks, timestamps, and applies +faststart
+ * - WebM: validates webm DocType & video track, overwrites metadata elements with EBML Void
+ */
+export async function processUploadedVideo(
+  inputBuffer: Buffer,
+  declaredMimeType?: string,
+): Promise<ProcessedVideo> {
+  if (inputBuffer.length === 0) {
+    throw new Error("Uploaded video is empty");
+  }
+  if (inputBuffer.length > MAX_VIDEO_UPLOAD_BYTES) {
+    throw new Error(`Uploaded video exceeds maximum size of ${MAX_VIDEO_UPLOAD_BYTES} bytes`);
+  }
+  const normalizedMime = declaredMimeType?.toLowerCase();
+  if (normalizedMime && !ALLOWED_VIDEO_MIME_TYPES.has(normalizedMime)) {
+    throw new Error(`Unsupported video MIME type: ${declaredMimeType}`);
+  }
+
+  const detected = detectVideoFormat(inputBuffer);
+  if (!detected) {
+    throw new Error("Unsupported or unrecognized video container format (expected MP4 or WebM)");
+  }
+  if (normalizedMime === "video/mp4" && detected !== "mp4") {
+    throw new Error("Declared video/mp4 does not match container signature");
+  }
+  if (normalizedMime === "video/webm" && detected !== "webm") {
+    throw new Error("Declared video/webm does not match container signature");
+  }
+
+  if (detected === "mp4") {
+    const result = await sanitizeMp4Buffer(inputBuffer);
+    return {
+      buffer: Buffer.from(result.data.buffer, result.data.byteOffset, result.data.byteLength),
+      mediaType: "video/mp4",
+      extension: "mp4",
+      width: result.width,
+      height: result.height,
+    };
+  }
+
+  const result = sanitizeWebmBuffer(inputBuffer);
+  return {
+    buffer: Buffer.from(result.data.buffer, result.data.byteOffset, result.data.byteLength),
+    mediaType: "video/webm",
+    extension: "webm",
+    width: result.width,
+    height: result.height,
+  };
 }
