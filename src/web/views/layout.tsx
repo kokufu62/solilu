@@ -410,27 +410,17 @@ export function Layout({
         {/* Shared Follow Modal */}
         {actorRow && origin && <FollowModal actorRow={actorRow} origin={origin} locale={locale} />}
 
-        {/* Shared Image Lightbox (always dark regardless of site color mode) */}
+        {/* Shared Frameless Image Lightbox (click outside image or press Esc to close) */}
         <dialog
           id="solilu-lightbox"
-          class="m-auto max-h-[90vh] max-w-[92vw] rounded-2xl bg-stone-950 p-3 text-white shadow-2xl"
+          aria-label={t.close}
+          class="m-auto max-h-[92vh] max-w-[94vw] overflow-visible border-0 bg-transparent p-0 shadow-none outline-none"
         >
-          <div class="flex flex-col gap-2">
-            <img
-              id="solilu-lightbox-img"
-              alt=""
-              class="max-h-[75vh] max-w-full rounded-lg object-contain"
-            />
-            <div class="flex justify-end">
-              <button
-                type="button"
-                data-close-dialog="solilu-lightbox"
-                class="rounded-lg bg-white/15 px-3 py-1.5 text-xs text-white transition hover:bg-white/25"
-              >
-                {t.close}
-              </button>
-            </div>
-          </div>
+          <img
+            id="solilu-lightbox-img"
+            alt=""
+            class="block max-h-[92vh] max-w-[94vw] rounded-xl object-contain shadow-2xl"
+          />
         </dialog>
 
         <script src="/assets/public-client.js?v=35" defer />
