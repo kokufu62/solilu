@@ -1,6 +1,8 @@
 # Google Cloud デプロイ・運用手順（構成案 A：ゼロスケール最小コスト）
 
-`solilu` を Google Cloud Run + Cloud Tasks + GCS + 外部マネージド PostgreSQL（Neon 無料枠等）で運用するための手順です。
+`solilu` を Google Cloud Run + Cloud Tasks + GCS + 外部マネージド PostgreSQL（Neon 無料枠等）で運用するためのクイックリファレンスです。
+
+> より詳しいステップバイステップ解説（GCP プロジェクト作成・Neon 作成・カスタムドメイン / DNS 設定・SSL 証明書確認・動作確認チェックリスト等）は **[docs/deploy-gcp.md](../docs/deploy-gcp.md)** および **[docs/operations.md](../docs/operations.md)** を参照してください。
 
 ## 1. 事前準備（必須）
 
