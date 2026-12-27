@@ -649,7 +649,7 @@ export function AdminSettingsPage({
             <span>{t.serverIcon}</span>
             <div class="mt-1.5 flex items-center gap-3">
               <img
-                src={settings.siteIconUrl || "/icons/solilu-mark.svg?v=35"}
+                src={settings.siteIconUrl || "/icons/solilu-mark.svg?v=36"}
                 alt=""
                 width="40"
                 height="40"
