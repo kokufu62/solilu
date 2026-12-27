@@ -1,11 +1,13 @@
 import { eq } from "drizzle-orm";
+import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createAndFederatePost, deleteAndFederatePost, updateAndFederatePost } from "../src/ap/posts.js";
 import { createApp, type AppInstance } from "../src/app.js";
+import { createAdminSession, SESSION_COOKIE_NAME } from "../src/auth/session.js";
 import { initializeSoloInstance } from "../src/cli/init.js";
 import { loadConfig, type AppConfig } from "../src/config.js";
 import { createDatabase, type DatabaseContext } from "../src/db/index.js";
-import { blockedDomains, followers, posts } from "../src/db/schema.js";
+import { actor, blockedDomains, followers, posts } from "../src/db/schema.js";
 import { getActiveFollowerRecipients, recordDeliveryFailure } from "../src/queue/delivery.js";
 
 function makeTestConfig(): AppConfig {
@@ -583,5 +585,194 @@ describe("ActivityPub protocol, guardrails, GUI, PWA, and feeds", () => {
       { headers: { Accept: "application/activity+json" } },
     );
     expect(apRes.status).toBe(401);
+  });
+
+  it("supports MP4 video upload (init/upload/post), Range 206 streaming, HTML <video>, ActivityPub Document, feeds, and cleanup on delete", async () => {
+    const [actorRow] = await dbCtx.db.select().from(actor).limit(1);
+    expect(actorRow).toBeDefined();
+    const session = await createAdminSession(dbCtx, actorRow!.id);
+    const cookieHeader = `${SESSION_COOKIE_NAME}=${session.rawToken}`;
+
+    // Build a minimal valid MP4 with metadata box to verify end-to-end sanitization
+    const box = (type: string, ...parts: Buffer[]) => {
+      const body = Buffer.concat(parts);
+      const hdr = Buffer.alloc(8);
+      hdr.writeUInt32BE(8 + body.length, 0);
+      hdr.write(type, 4, 4, "latin1");
+      return Buffer.concat([hdr, body]);
+    };
+    const ftyp = box("ftyp", Buffer.from("mp42"), Buffer.alloc(4), Buffer.from("isommp42"));
+    const mdat = box("mdat", Buffer.from("TEST_VIDEO_PAYLOAD_BYTES_1234567890"));
+    const mvhd = Buffer.alloc(100);
+    mvhd.writeUInt32BE(1000, 12);
+    mvhd.writeUInt32BE(3000, 16);
+    const tkhd = Buffer.alloc(84);
+    tkhd.writeInt32BE(0x00010000, 40);
+    tkhd.writeInt32BE(0x00010000, 56);
+    tkhd.writeUInt32BE(1280 * 65536, 76);
+    tkhd.writeUInt32BE(720 * 65536, 80);
+    const mdhd = Buffer.alloc(24);
+    const hdlr = Buffer.concat([Buffer.alloc(8), Buffer.from("vide"), Buffer.alloc(12), Buffer.from("Cam\0")]);
+    const stsd = Buffer.concat([Buffer.alloc(8), Buffer.from([0, 0, 0, 16]), Buffer.from("avc1"), Buffer.alloc(8)]);
+    const stco = Buffer.alloc(12);
+    stco.writeUInt32BE(1, 4);
+    stco.writeUInt32BE(ftyp.length + 8, 8);
+    const trak = box(
+      "trak",
+      box("tkhd", tkhd),
+      box("mdia", box("mdhd", mdhd), box("hdlr", hdlr), box("minf", box("stbl", box("stsd", stsd), box("stco", stco)))),
+    );
+    const moov = box("moov", box("mvhd", mvhd), box("meta", Buffer.from("com.android.version=14")), trak);
+    const sampleMp4 = Buffer.concat([ftyp, mdat, moov]);
+
+    const posterJpeg = await sharp({
+      create: { width: 320, height: 180, channels: 3, background: { r: 34, g: 197, b: 94 } },
+    })
+      .jpeg()
+      .toBuffer();
+
+    // 1. /admin/media/video/init
+    const initRes = await instance.app.request("https://solilu.example/admin/media/video/init", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: cookieHeader,
+        Origin: config.APP_ORIGIN,
+        "X-CSRF-Token": session.csrfToken,
+      },
+      body: JSON.stringify({ contentType: "video/mp4", size: sampleMp4.length }),
+    });
+    expect(initRes.status).toBe(200);
+    const initJson = (await initRes.json()) as { mode: string; uploadUrl: string };
+    expect(initJson.mode).toBe("server");
+
+    // 2. /admin/media/video/upload with video + poster
+    const uploadForm = new FormData();
+    uploadForm.append("csrf_token", session.csrfToken);
+    uploadForm.append("video", new File([sampleMp4], "clip.mp4", { type: "video/mp4" }));
+    uploadForm.append("poster", new File([posterJpeg], "poster.jpg", { type: "image/jpeg" }));
+
+    const uploadRes = await instance.app.request("https://solilu.example/admin/media/video/upload", {
+      method: "POST",
+      headers: {
+        Cookie: cookieHeader,
+        Origin: config.APP_ORIGIN,
+        "X-CSRF-Token": session.csrfToken,
+      },
+      body: uploadForm,
+    });
+    expect(uploadRes.status).toBe(200);
+    const uploadJson = (await uploadRes.json()) as {
+      token: string;
+      publicUrl: string;
+      posterUrl: string;
+      mediaType: string;
+      width: number;
+      height: number;
+    };
+    expect(uploadJson.mediaType).toBe("video/mp4");
+    expect(uploadJson.width).toBe(1280);
+    expect(uploadJson.height).toBe(720);
+    expect(uploadJson.publicUrl).toMatch(/\.mp4$/);
+    expect(uploadJson.posterUrl).toMatch(/\.webp$/);
+
+    // 3. Publish post with uploaded video token
+    const postForm = new FormData();
+    postForm.append("csrf_token", session.csrfToken);
+    postForm.append("content_markdown", "Check out this video clip!");
+    postForm.append("visibility", "public");
+    postForm.append("uploaded_media_tokens", uploadJson.token);
+    postForm.append("uploaded_media_alts", "Short test clip");
+
+    const publishRes = await instance.app.request("https://solilu.example/admin/posts", {
+      method: "POST",
+      headers: {
+        Cookie: cookieHeader,
+        Origin: config.APP_ORIGIN,
+      },
+      body: postForm,
+    });
+    expect(publishRes.status).toBe(302);
+
+    const [savedPost] = await dbCtx.db.select().from(posts).limit(1);
+    expect(savedPost).toBeDefined();
+
+    // 4. Local /media/* supports HEAD, Accept-Ranges, 206 Partial Content, and 416 for invalid range
+    const headRes = await instance.app.request(uploadJson.publicUrl, { method: "HEAD" });
+    expect(headRes.status).toBe(200);
+    expect(headRes.headers.get("content-type")).toBe("video/mp4");
+    expect(headRes.headers.get("accept-ranges")).toBe("bytes");
+    const totalLen = Number(headRes.headers.get("content-length"));
+    expect(totalLen).toBeGreaterThan(32);
+
+    const rangeRes = await instance.app.request(uploadJson.publicUrl, {
+      headers: { Range: "bytes=0-23" },
+    });
+    expect(rangeRes.status).toBe(206);
+    expect(rangeRes.headers.get("content-type")).toBe("video/mp4");
+    expect(rangeRes.headers.get("content-range")).toBe(`bytes 0-23/${totalLen}`);
+    const rangeBytes = Buffer.from(await rangeRes.arrayBuffer());
+    expect(rangeBytes.length).toBe(24);
+    expect(rangeBytes.subarray(4, 8).toString("latin1")).toBe("ftyp");
+
+    const invalidRangeRes = await instance.app.request(uploadJson.publicUrl, {
+      headers: { Range: `bytes=${totalLen + 100}-${totalLen + 200}` },
+    });
+    expect(invalidRangeRes.status).toBe(416);
+
+    // 5. Public HTML renders <video controls playsinline preload="metadata" poster="...">
+    const html = await (await instance.app.request("https://solilu.example/")).text();
+    expect(html).toContain("<video");
+    expect(html).toContain(`src="${uploadJson.publicUrl}"`);
+    expect(html).toContain(`poster="${uploadJson.posterUrl}"`);
+    expect(html).toContain('preload="metadata"');
+    expect(html).toContain("Short test clip");
+
+    // 6. ActivityPub Note JSON-LD emits Document attachment with video/mp4 and poster icon
+    const apNoteRes = await instance.app.request(
+      `https://solilu.example/posts/${savedPost!.id}`,
+      { headers: { Accept: "application/activity+json" } },
+    );
+    expect(apNoteRes.status).toBe(200);
+    const apNote = (await apNoteRes.json()) as {
+      attachment?:
+        | { type: string; mediaType: string; url: string; name?: string; width?: number; height?: number; icon?: { url?: string } }
+        | Array<{ type: string; mediaType: string; url: string; name?: string; width?: number; height?: number; icon?: { url?: string } }>;
+    };
+    const attList = Array.isArray(apNote.attachment)
+      ? apNote.attachment
+      : apNote.attachment
+        ? [apNote.attachment]
+        : [];
+    expect(attList).toHaveLength(1);
+    expect(attList[0]!.type).toBe("Document");
+    expect(attList[0]!.mediaType).toBe("video/mp4");
+    expect(attList[0]!.url).toBe(uploadJson.publicUrl);
+    expect(attList[0]!.name).toBe("Short test clip");
+    expect(attList[0]!.width).toBe(1280);
+    expect(attList[0]!.height).toBe(720);
+    expect(attList[0]!.icon?.url).toBe(uploadJson.posterUrl);
+
+    // 7. Atom & RSS feeds emit video enclosure and <video> HTML
+    const atomXml = await (await instance.app.request("https://solilu.example/feed.xml")).text();
+    expect(atomXml).toContain(`type="video/mp4"`);
+    expect(atomXml).toContain("&lt;video ");
+
+    const rssXml = await (await instance.app.request("https://solilu.example/rss.xml")).text();
+    expect(rssXml).toContain(`type="video/mp4"`);
+    expect(rssXml).toContain("&lt;video ");
+
+    // 8. Deleting post removes both video and poster files from storage
+    await deleteAndFederatePost(
+      dbCtx,
+      config,
+      instance.federation,
+      savedPost!.id,
+      instance.mediaStorage,
+    );
+    const afterVideoRes = await instance.app.request(uploadJson.publicUrl);
+    expect(afterVideoRes.status).toBe(404);
+    const afterPosterRes = await instance.app.request(uploadJson.posterUrl);
+    expect(afterPosterRes.status).toBe(404);
   });
 });

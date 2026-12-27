@@ -184,42 +184,68 @@ export function PostCard({
         <div
           class={`mt-2 grid gap-1.5 ${post.attachments.length === 1 ? "grid-cols-1" : "grid-cols-2"}`}
         >
-          {post.attachments.map((att, idx) => (
-            <figure
-              key={att.id}
-              class={`relative overflow-hidden rounded-xl border border-green-100 bg-green-50/30 ${
-                post.attachments.length === 3 && idx === 0 ? "col-span-2" : ""
-              }`}
-            >
-              <button
-                type="button"
-                data-lightbox-src={att.publicUrl}
-                data-lightbox-alt={att.altText}
-                class="block w-full cursor-zoom-in text-left"
+          {post.attachments.map((att, idx) => {
+            const isVideo = att.mediaType.toLowerCase().startsWith("video/");
+            return (
+              <figure
+                key={att.id}
+                class={`relative overflow-hidden rounded-xl border border-green-100 bg-green-50/30 ${
+                  post.attachments.length === 3 && idx === 0 ? "col-span-2" : ""
+                }`}
               >
-                <img
-                  src={att.publicUrl}
-                  alt={att.altText}
-                  width={att.width}
-                  height={att.height}
-                  loading="lazy"
-                  class={
-                    post.attachments.length === 1
-                      ? "max-h-96 w-full object-cover"
-                      : "h-48 w-full object-cover sm:h-56"
-                  }
-                />
-                {att.altText && (
-                  <span
-                    title={att.altText}
-                    class="absolute bottom-2 left-2 rounded bg-stone-950/70 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-white"
+                {isVideo ? (
+                  <>
+                    <video
+                      src={att.posterUrl ? att.publicUrl : `${att.publicUrl}#t=0.001`}
+                      poster={att.posterUrl ?? undefined}
+                      controls
+                      playsinline
+                      preload="metadata"
+                      aria-label={att.altText || undefined}
+                      class={
+                        post.attachments.length === 1
+                          ? "max-h-[28rem] w-full bg-stone-950 object-contain"
+                          : "h-48 w-full bg-stone-950 object-contain sm:h-56"
+                      }
+                    />
+                    {att.altText && (
+                      <figcaption class="border-t border-green-100/80 px-2.5 py-1 text-[11px] text-stone-500">
+                        {att.altText}
+                      </figcaption>
+                    )}
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    data-lightbox-src={att.publicUrl}
+                    data-lightbox-alt={att.altText}
+                    class="block w-full cursor-zoom-in text-left"
                   >
-                    ALT
-                  </span>
+                    <img
+                      src={att.publicUrl}
+                      alt={att.altText}
+                      width={att.width}
+                      height={att.height}
+                      loading="lazy"
+                      class={
+                        post.attachments.length === 1
+                          ? "max-h-96 w-full object-cover"
+                          : "h-48 w-full object-cover sm:h-56"
+                      }
+                    />
+                    {att.altText && (
+                      <span
+                        title={att.altText}
+                        class="absolute bottom-2 left-2 rounded bg-stone-950/70 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-white"
+                      >
+                        ALT
+                      </span>
+                    )}
+                  </button>
                 )}
-              </button>
-            </figure>
-          ))}
+              </figure>
+            );
+          })}
         </div>
       )}
     </div>

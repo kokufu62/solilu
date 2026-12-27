@@ -4,6 +4,7 @@ import type { Context } from "@fedify/fedify";
 import {
   Create,
   Delete,
+  Document as ApDocument,
   Hashtag,
   Image as ApImage,
   Note,
@@ -47,6 +48,8 @@ export interface CreatePostInput {
     width: number;
     height: number;
     blurhash: string | null;
+    posterStoragePath?: string | null;
+    posterUrl?: string | null;
   }>;
 }
 
@@ -75,16 +78,27 @@ export function buildNoteFromPost(
       }),
   );
 
-  const attachments = post.attachments.map(
-    (att) =>
-      new ApImage({
+  const attachments = post.attachments.map((att) => {
+    if (att.mediaType.toLowerCase().startsWith("video/")) {
+      return new ApDocument({
         url: new URL(att.publicUrl),
         mediaType: att.mediaType,
         name: att.altText || undefined,
-        width: att.width,
-        height: att.height,
-      }),
-  );
+        width: att.width > 0 ? att.width : undefined,
+        height: att.height > 0 ? att.height : undefined,
+        icon: att.posterUrl
+          ? new ApImage({ url: new URL(att.posterUrl), mediaType: "image/webp" })
+          : undefined,
+      });
+    }
+    return new ApImage({
+      url: new URL(att.publicUrl),
+      mediaType: att.mediaType,
+      name: att.altText || undefined,
+      width: att.width,
+      height: att.height,
+    });
+  });
 
   const hasCw = Boolean(post.cwSummary && post.cwSummary.trim().length > 0);
   const isSensitive = post.isSensitive || hasCw;
@@ -475,6 +489,8 @@ export async function createAndFederatePost(
             width: att.width,
             height: att.height,
             blurhash: att.blurhash,
+            posterStoragePath: att.posterStoragePath ?? null,
+            posterUrl: att.posterUrl ?? null,
             sortOrder: idx,
           })),
         )
@@ -616,9 +632,14 @@ export async function deleteAndFederatePost(
   });
 
   if (mediaStorage && existing.attachments.length > 0) {
-    await Promise.allSettled(
-      existing.attachments.map((att) => mediaStorage.delete(att.storagePath)),
-    );
+    const keysToDelete: string[] = [];
+    for (const att of existing.attachments) {
+      keysToDelete.push(att.storagePath);
+      if (att.posterStoragePath) {
+        keysToDelete.push(att.posterStoragePath);
+      }
+    }
+    await Promise.allSettled(keysToDelete.map((k) => mediaStorage.delete(k)));
   }
 
   const recipients = await getActiveFollowerRecipients(dbCtx);

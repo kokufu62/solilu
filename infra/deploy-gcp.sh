@@ -60,6 +60,23 @@ gcloud storage buckets add-iam-policy-binding "gs://${GCS_BUCKET_NAME}" \
   --member="serviceAccount:${RUN_SA}" \
   --role="roles/storage.objectAdmin"
 
+echo "==> Configuring GCS CORS for direct large-video uploads from ${APP_ORIGIN}..."
+CORS_FILE="$(mktemp)"
+cat > "${CORS_FILE}" <<EOF
+[
+  {
+    "origin": ["${APP_ORIGIN}"],
+    "method": ["PUT", "OPTIONS"],
+    "responseHeader": ["Content-Type", "Content-Range", "X-Goog-Resumable"],
+    "maxAgeSeconds": 3600
+  }
+]
+EOF
+gcloud storage buckets update "gs://${GCS_BUCKET_NAME}" \
+  --cors-file="${CORS_FILE}" \
+  --project="${GCP_PROJECT_ID}"
+rm -f "${CORS_FILE}"
+
 echo "==> Creating Cloud Tasks queue (${CLOUD_TASKS_QUEUE})..."
 gcloud tasks queues describe "${CLOUD_TASKS_QUEUE}" \
   --location="${GCP_REGION}" --project="${GCP_PROJECT_ID}" >/dev/null 2>&1 || \

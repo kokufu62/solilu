@@ -1,3 +1,6 @@
+import fsSync from "node:fs";
+import fs from "node:fs/promises";
+import { Readable } from "node:stream";
 import type { Context, Hono } from "hono";
 import { getThreadForPost, listPublicPostsPage } from "../../ap/posts.js";
 import { getAdminSession } from "../../auth/session.js";
@@ -241,15 +244,12 @@ export function registerPublicRoutes(
     );
   });
 
-  // Local media serving (used when MEDIA_BACKEND=local)
-  app.get("/media/*", async (c) => {
-    if (!mediaStorage.getLocalFile) {
+  // Local media serving with HTTP Range (206 Partial Content) support for video playback & seeking
+  const serveLocalMedia = async (c: Context) => {
+    if (!mediaStorage.getLocalFile && !mediaStorage.getLocalFilePath) {
       return c.notFound();
     }
     const relPath = c.req.path.replace(/^\/media\//, "");
-    const buf = await mediaStorage.getLocalFile(relPath);
-    if (!buf) return c.notFound();
-
     const ext = relPath.split(".").pop()?.toLowerCase();
     const mime =
       ext === "webp"
@@ -260,10 +260,100 @@ export function registerPublicRoutes(
             ? "image/jpeg"
             : ext === "avif"
               ? "image/avif"
-              : "application/octet-stream";
+              : ext === "mp4"
+                ? "video/mp4"
+                : ext === "webm"
+                  ? "video/webm"
+                  : "application/octet-stream";
 
+    const isHead = c.req.method === "HEAD";
+    const rangeHeader = c.req.header("range");
+
+    const fullPath = mediaStorage.getLocalFilePath?.(relPath);
+    if (fullPath) {
+      let fileSize: number;
+      try {
+        const st = await fs.stat(fullPath);
+        if (!st.isFile()) return c.notFound();
+        fileSize = st.size;
+      } catch {
+        return c.notFound();
+      }
+
+      const baseHeaders = new Headers({
+        "Content-Type": mime,
+        "Cache-Control": "public, max-age=31536000, immutable",
+        "Accept-Ranges": "bytes",
+        "X-Content-Type-Options": "nosniff",
+      });
+
+      if (rangeHeader) {
+        const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
+        if (!match || (!match[1] && !match[2])) {
+          baseHeaders.set("Content-Range", `bytes */${fileSize}`);
+          return new Response(null, { status: 416, headers: baseHeaders });
+        }
+
+        let start: number;
+        let end: number;
+        if (!match[1]) {
+          // Suffix range: bytes=-N
+          const suffix = Number(match[2]);
+          if (!Number.isFinite(suffix) || suffix <= 0) {
+            baseHeaders.set("Content-Range", `bytes */${fileSize}`);
+            return new Response(null, { status: 416, headers: baseHeaders });
+          }
+          start = Math.max(0, fileSize - suffix);
+          end = fileSize - 1;
+        } else {
+          start = Number(match[1]);
+          end = match[2] ? Math.min(Number(match[2]), fileSize - 1) : fileSize - 1;
+        }
+
+        if (
+          !Number.isFinite(start) ||
+          !Number.isFinite(end) ||
+          start < 0 ||
+          start >= fileSize ||
+          start > end
+        ) {
+          baseHeaders.set("Content-Range", `bytes */${fileSize}`);
+          return new Response(null, { status: 416, headers: baseHeaders });
+        }
+
+        const chunkLen = end - start + 1;
+        baseHeaders.set("Content-Range", `bytes ${start}-${end}/${fileSize}`);
+        baseHeaders.set("Content-Length", String(chunkLen));
+        if (isHead) {
+          return new Response(null, { status: 206, headers: baseHeaders });
+        }
+        const stream = Readable.toWeb(
+          fsSync.createReadStream(fullPath, { start, end }),
+        ) as ReadableStream;
+        return new Response(stream, { status: 206, headers: baseHeaders });
+      }
+
+      baseHeaders.set("Content-Length", String(fileSize));
+      if (isHead) {
+        return new Response(null, { status: 200, headers: baseHeaders });
+      }
+      const stream = Readable.toWeb(fsSync.createReadStream(fullPath)) as ReadableStream;
+      return new Response(stream, { status: 200, headers: baseHeaders });
+    }
+
+    // Fallback for custom MediaStorage implementations exposing only getLocalFile()
+    const buf = await mediaStorage.getLocalFile?.(relPath);
+    if (!buf) return c.notFound();
     c.header("Content-Type", mime);
     c.header("Cache-Control", "public, max-age=31536000, immutable");
+    c.header("Accept-Ranges", "bytes");
+    if (isHead) {
+      c.header("Content-Length", String(buf.length));
+      return c.body(null, 200);
+    }
     return c.body(new Uint8Array(buf));
-  });
+  };
+
+  app.get("/media/*", serveLocalMedia);
+  app.on("HEAD", "/media/*", serveLocalMedia);
 }
