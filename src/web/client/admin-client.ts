@@ -224,6 +224,9 @@ if (composerForm && contentEl && cwEl) {
       if (draftStatusEl && (draft.content || draft.cw)) {
         draftStatusEl.textContent = cm.draftRestored;
       }
+      if (draft.content) {
+        contentEl.dispatchEvent(new Event("input", { bubbles: true }));
+      }
     }
   });
 
@@ -890,4 +893,222 @@ if (colorModeSelect) {
       document.documentElement.dataset.theme = val;
     }
   });
+}
+
+// 8. Formatting snippet dropdown (inserts at cursor / wraps selection) & live preview toggle
+const formatSelect = document.getElementById("composer-format-select") as HTMLSelectElement | null;
+const previewToggleBtn = document.getElementById("btn-toggle-preview") as HTMLButtonElement | null;
+const previewPanel = document.getElementById("composer-preview-panel");
+const previewBody = document.getElementById("composer-preview-body");
+const editorTextarea = document.getElementById("composer-content") as HTMLTextAreaElement | null;
+
+if (editorTextarea && formatSelect) {
+  const replaceSelection = (
+    inserted: string,
+    selectOffsetStart: number,
+    selectOffsetEnd: number,
+  ) => {
+    const start = editorTextarea.selectionStart ?? editorTextarea.value.length;
+    const end = editorTextarea.selectionEnd ?? start;
+    const before = editorTextarea.value.slice(0, start);
+    const after = editorTextarea.value.slice(end);
+    editorTextarea.value = `${before}${inserted}${after}`;
+    editorTextarea.focus();
+    editorTextarea.setSelectionRange(start + selectOffsetStart, start + selectOffsetEnd);
+    editorTextarea.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+
+  const insertWrap = (open: string, close: string) => {
+    const start = editorTextarea.selectionStart ?? editorTextarea.value.length;
+    const end = editorTextarea.selectionEnd ?? start;
+    const selected = editorTextarea.value.slice(start, end);
+    if (selected) {
+      const text = `${open}${selected}${close}`;
+      replaceSelection(text, text.length, text.length);
+    } else {
+      const text = `${open}${close}`;
+      replaceSelection(text, open.length, open.length);
+    }
+  };
+
+  formatSelect.addEventListener("change", () => {
+    const kind = formatSelect.value;
+    if (!kind) return;
+    formatSelect.value = "";
+
+    const start = editorTextarea.selectionStart ?? editorTextarea.value.length;
+    const end = editorTextarea.selectionEnd ?? start;
+    const selected = editorTextarea.value.slice(start, end);
+
+    switch (kind) {
+      case "bold":
+        insertWrap("**", "**");
+        break;
+      case "italic":
+        insertWrap("*", "*");
+        break;
+      case "strike":
+        insertWrap("~~", "~~");
+        break;
+      case "underline":
+        insertWrap("<u>", "</u>");
+        break;
+      case "ruby":
+        if (selected) {
+          const open = `<ruby>${selected}<rt>`;
+          const text = `${open}</rt></ruby>`;
+          replaceSelection(text, open.length, open.length);
+        } else {
+          const open = "<ruby>";
+          const text = `${open}<rt></rt></ruby>`;
+          replaceSelection(text, open.length, open.length);
+        }
+        break;
+      case "small":
+        insertWrap("<small>", "</small>");
+        break;
+      case "sup":
+        insertWrap("<sup>", "</sup>");
+        break;
+      case "sub":
+        insertWrap("<sub>", "</sub>");
+        break;
+      case "code":
+        insertWrap("`", "`");
+        break;
+      case "quote": {
+        const needsLeadingNewline = start > 0 && editorTextarea.value[start - 1] !== "\n";
+        const prefix = needsLeadingNewline ? "\n" : "";
+        if (selected) {
+          const quoted = selected
+            .split("\n")
+            .map((line) => `> ${line}`)
+            .join("\n");
+          const text = `${prefix}${quoted}`;
+          replaceSelection(text, text.length, text.length);
+        } else {
+          const text = `${prefix}> `;
+          replaceSelection(text, text.length, text.length);
+        }
+        break;
+      }
+      case "hr": {
+        const before = editorTextarea.value.slice(0, start);
+        const after = editorTextarea.value.slice(end);
+        const lead = before.length === 0 ? "" : before.endsWith("\n\n") ? "" : before.endsWith("\n") ? "\n" : "\n\n";
+        const trail = after.startsWith("\n\n") ? "" : after.startsWith("\n") ? "\n" : "\n\n";
+        const text = `${lead}---${trail}`;
+        replaceSelection(text, text.length, text.length);
+        break;
+      }
+      default:
+        break;
+    }
+  });
+}
+
+if (editorTextarea && previewToggleBtn && previewPanel && previewBody) {
+  const PREVIEW_PREF_KEY = "solilu_composer_preview_open";
+  let previewOpen = false;
+  let previewTimer: number | undefined;
+  let previewController: AbortController | null = null;
+
+  const formEl = editorTextarea.closest("form");
+  const csrfToken =
+    formEl?.querySelector<HTMLInputElement>('input[name="csrf_token"]')?.value ?? "";
+
+  const setPlaceholder = (message: string) => {
+    previewBody.innerHTML = "";
+    const p = document.createElement("p");
+    p.className = "text-xs text-stone-400";
+    p.textContent = message;
+    previewBody.append(p);
+  };
+
+  const refreshPreview = async () => {
+    if (!previewOpen) return;
+    const raw = editorTextarea.value;
+    if (!raw.trim()) {
+      setPlaceholder(cm.previewEmpty);
+      return;
+    }
+    if (!navigator.onLine) {
+      setPlaceholder(cm.previewOffline);
+      return;
+    }
+
+    previewController?.abort();
+    previewController = new AbortController();
+
+    try {
+      const res = await fetch("/admin/preview", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRF-Token": csrfToken,
+        },
+        body: JSON.stringify({ contentMarkdown: raw }),
+        signal: previewController.signal,
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as { html?: string };
+      if (!previewOpen) return;
+      if (data.html) {
+        previewBody.innerHTML = data.html;
+      } else {
+        setPlaceholder(cm.previewEmpty);
+      }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      setPlaceholder(cm.previewError);
+    }
+  };
+
+  const schedulePreview = () => {
+    if (!previewOpen) return;
+    window.clearTimeout(previewTimer);
+    previewTimer = window.setTimeout(() => {
+      void refreshPreview();
+    }, 220);
+  };
+
+  const applyPreviewState = (open: boolean, persistPref: boolean) => {
+    previewOpen = open;
+    previewToggleBtn.setAttribute("aria-pressed", previewOpen ? "true" : "false");
+    previewToggleBtn.classList.toggle("bg-white", !previewOpen);
+    previewToggleBtn.classList.toggle("border-green-200", !previewOpen);
+    previewToggleBtn.classList.toggle("text-stone-600", !previewOpen);
+    previewToggleBtn.classList.toggle("border-green-400", previewOpen);
+    previewToggleBtn.classList.toggle("bg-green-50", previewOpen);
+    previewToggleBtn.classList.toggle("text-green-900", previewOpen);
+    previewPanel.classList.toggle("hidden", !previewOpen);
+
+    if (persistPref) {
+      try {
+        localStorage.setItem(PREVIEW_PREF_KEY, previewOpen ? "1" : "0");
+      } catch {
+        // ignore storage errors
+      }
+    }
+
+    if (previewOpen) {
+      void refreshPreview();
+    } else {
+      previewController?.abort();
+    }
+  };
+
+  previewToggleBtn.addEventListener("click", () => {
+    applyPreviewState(!previewOpen, true);
+  });
+
+  editorTextarea.addEventListener("input", schedulePreview);
+
+  try {
+    if (localStorage.getItem(PREVIEW_PREF_KEY) === "1") {
+      applyPreviewState(true, false);
+    }
+  } catch {
+    // ignore storage errors
+  }
 }
