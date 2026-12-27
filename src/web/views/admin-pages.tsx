@@ -186,11 +186,22 @@ export function AdminComposePage({
             type="file"
             name="images"
             multiple
-            accept="image/jpeg,image/png,image/webp,image/avif,image/gif"
+            accept="image/jpeg,image/png,image/webp,image/avif,image/gif,video/mp4,video/webm"
             class="sr-only"
           />
 
           <p id="image-picker-warning" class="hidden text-xs font-medium text-amber-800" />
+          <div id="video-upload-progress" class="hidden space-y-1.5 rounded-xl border border-green-200 bg-green-50/60 px-3 py-2">
+            <div class="flex items-center justify-between gap-2 text-[11px] font-medium text-green-900">
+              <span id="video-upload-status" />
+            </div>
+            <div class="h-1.5 w-full overflow-hidden rounded-full bg-green-200/80">
+              <div
+                id="video-upload-bar"
+                class="h-full w-0 rounded-full bg-green-500 transition-[width] duration-150"
+              />
+            </div>
+          </div>
           <div id="image-preview-list" class="hidden grid-cols-1 gap-2.5 sm:grid-cols-2" />
 
           {/* Compact icon-led action bar */}
@@ -573,7 +584,7 @@ export function AdminSettingsPage({
             <span>{t.serverIcon}</span>
             <div class="mt-1.5 flex items-center gap-3">
               <img
-                src={settings.siteIconUrl || "/icons/solilu-mark.svg?v=31"}
+                src={settings.siteIconUrl || "/icons/solilu-mark.svg?v=32"}
                 alt=""
                 width="40"
                 height="40"

@@ -158,6 +158,8 @@ export const postAttachments = pgTable(
     width: integer("width").notNull(),
     height: integer("height").notNull(),
     blurhash: text("blurhash"),
+    posterStoragePath: text("poster_storage_path"),
+    posterUrl: text("poster_url"),
     sortOrder: integer("sort_order").notNull().default(0),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
