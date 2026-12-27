@@ -15,7 +15,7 @@ function loadPackageVersion(): SemVerString {
   } catch {
     // Fallback when package.json is unavailable
   }
-  return "0.1.0";
+  return "1.0.0";
 }
 
 export const APP_VERSION: SemVerString = loadPackageVersion();

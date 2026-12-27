@@ -2,6 +2,27 @@ import { marked } from "marked";
 import sanitizeHtml from "sanitize-html";
 
 const HASHTAG_REGEX = /(^|[\s(「『【（])#([\p{L}\p{N}_][\p{L}\p{N}_-]{0,49})/gu;
+const MAX_CONSECUTIVE_EXTRA_BLANK_LINES = 10;
+
+function preserveExtraBlankLines(markdown: string): string {
+  const normalized = markdown
+    .replace(/\r\n?/g, "\n")
+    .replace(/^(?:[ \t]*\n)+|(?:\n[ \t]*)+$/g, "");
+
+  // Leave fenced code blocks untouched while preserving 2+ consecutive blank lines
+  // (3+ newlines) as explicit <br> breaks between blocks.
+  return normalized
+    .split(/(```[\s\S]*?```)/g)
+    .map((segment, index) => {
+      if (index % 2 === 1) return segment;
+      return segment.replace(/\n(?:[ \t]*\n){2,}/g, (match) => {
+        const newlineCount = (match.match(/\n/g) ?? []).length;
+        const extraBlankLines = Math.min(newlineCount - 2, MAX_CONSECUTIVE_EXTRA_BLANK_LINES);
+        return `\n\n${Array(extraBlankLines).fill("<br>").join("\n\n")}\n\n`;
+      });
+    })
+    .join("");
+}
 
 function ensureRubyFallbackRp(sanitizedHtml: string): string {
   return sanitizedHtml.replace(/<ruby>([\s\S]*?)<\/ruby>/g, (_full, inner: string) => {
@@ -33,8 +54,10 @@ export function extractHashtags(markdown: string): string[] {
 }
 
 export function renderMarkdownToSafeHtml(markdown: string, origin: string): string {
+  const withBlankLines = preserveExtraBlankLines(markdown);
+
   // Replace bare hashtags outside code blocks, inline code, and URLs
-  const preprocessed = markdown
+  const preprocessed = withBlankLines
     .split(/(```[\s\S]*?```|`[^`]*`|https?:\/\/\S+)/g)
     .map((segment, index) => {
       if (index % 2 === 1) return segment;
