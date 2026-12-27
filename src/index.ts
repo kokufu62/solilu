@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { serve } from "@hono/node-server";
 import { configure, getConsoleSink } from "@logtape/logtape";
 import { createApp } from "./app.js";
@@ -6,8 +7,10 @@ import { createDatabase } from "./db/index.js";
 
 async function main() {
   await configure({
+    contextLocalStorage: new AsyncLocalStorage(),
     sinks: { console: getConsoleSink() },
     loggers: [
+      { category: ["logtape", "meta"], lowestLevel: "error", sinks: ["console"] },
       { category: ["fedify"], lowestLevel: "info", sinks: ["console"] },
       { category: ["solilu"], lowestLevel: "info", sinks: ["console"] },
     ],
