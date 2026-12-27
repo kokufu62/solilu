@@ -858,38 +858,68 @@ export function AdminSettingsPage({
               </div>
             </div>
           </div>
-          <div class="block text-[11px] font-medium text-stone-500">
-            <span>{t.serverIcon}</span>
-            <div class="mt-1.5 flex items-center gap-3">
-              <img
-                src={settings.siteIconUrl || "/icons/solilu-mark.svg?v=37"}
-                alt=""
-                width="40"
-                height="40"
-                class={
-                  settings.siteIconUrl
-                    ? "h-10 w-10 shrink-0 rounded-xl border border-green-200 object-cover shadow-xs"
-                    : "h-10 w-10 shrink-0 rounded-xl border border-green-200 bg-white p-1.5"
-                }
-              />
-              <div class="min-w-0 flex-1 space-y-1.5">
-                <input
-                  type="file"
-                  name="site_icon"
-                  accept="image/jpeg,image/png,image/webp,image/avif,image/gif"
-                  class="block w-full text-xs text-stone-700"
+          <div class="grid gap-3 sm:grid-cols-2">
+            <div class="block text-[11px] font-medium text-stone-500">
+              <span>{t.serverIcon}</span>
+              <div class="mt-1.5 flex items-center gap-3">
+                <img
+                  src={settings.siteIconUrl || "/icons/solilu-mark.svg?v=38"}
+                  alt=""
+                  width="40"
+                  height="40"
+                  class="h-10 w-10 shrink-0 rounded-xl border border-green-200 bg-white p-1.5 object-contain"
                 />
-                {settings.siteIconUrl && (
-                  <label class="inline-flex items-center gap-1.5 text-xs font-normal text-stone-600">
-                    <input
-                      type="checkbox"
-                      name="reset_site_icon"
-                      value="1"
-                      class="shrink-0 accent-green-600"
-                    />
-                    <span>{t.resetToDefault}</span>
-                  </label>
-                )}
+                <div class="min-w-0 flex-1 space-y-1.5">
+                  <input
+                    type="file"
+                    name="site_icon"
+                    accept="image/jpeg,image/png,image/webp,image/avif,image/gif"
+                    class="block w-full text-xs text-stone-700"
+                  />
+                  {settings.siteIconUrl && (
+                    <label class="inline-flex items-center gap-1.5 text-xs font-normal text-stone-600">
+                      <input
+                        type="checkbox"
+                        name="reset_site_icon"
+                        value="1"
+                        class="shrink-0 accent-green-600"
+                      />
+                      <span>{t.resetToDefault}</span>
+                    </label>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div class="block text-[11px] font-medium text-stone-500">
+              <span>{t.appIcon}</span>
+              <div class="mt-1.5 flex items-center gap-3">
+                <img
+                  src={settings.siteAppIconUrl || settings.siteIconUrl || "/icons/icon-192.png?v=38"}
+                  alt=""
+                  width="40"
+                  height="40"
+                  class="h-10 w-10 shrink-0 rounded-xl border border-green-200 object-cover shadow-xs"
+                />
+                <div class="min-w-0 flex-1 space-y-1.5">
+                  <input
+                    type="file"
+                    name="site_app_icon"
+                    accept="image/jpeg,image/png,image/webp,image/avif,image/gif"
+                    class="block w-full text-xs text-stone-700"
+                  />
+                  {settings.siteAppIconUrl && (
+                    <label class="inline-flex items-center gap-1.5 text-xs font-normal text-stone-600">
+                      <input
+                        type="checkbox"
+                        name="reset_site_app_icon"
+                        value="1"
+                        class="shrink-0 accent-green-600"
+                      />
+                      <span>{t.resetToDefault}</span>
+                    </label>
+                  )}
+                </div>
               </div>
             </div>
           </div>
