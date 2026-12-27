@@ -204,7 +204,7 @@
 }
 
 .prose-solilu p {
-  @apply my-1.5 leading-relaxed break-words;
+  @apply my-3.5 leading-relaxed break-words;
 }
 
 .prose-solilu p:first-child {
@@ -213,6 +213,15 @@
 
 .prose-solilu p:last-child {
   @apply mb-0;
+}
+
+.prose-solilu > br + p,
+.prose-solilu > br + ul,
+.prose-solilu > br + ol,
+.prose-solilu > br + blockquote,
+.prose-solilu > br + pre,
+.prose-solilu > br + hr {
+  @apply mt-0;
 }
 
 .prose-solilu a {
