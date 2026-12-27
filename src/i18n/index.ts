@@ -296,6 +296,7 @@ export interface Messages {
   flashInvalidDomain: string;
   flashInvalidEmail: string;
   flashInvalidImage: string;
+  flashInvalidMedia: string;
   flashPostEmpty: string;
 }
 
@@ -376,7 +377,7 @@ const JA_MESSAGES: Messages = {
   cwPlaceholder: "CW（任意）",
   contentPlaceholder: "いまどうしてる？",
   contentAriaLabel: "本文",
-  addImagesAriaLabel: "画像を追加（最大4枚）",
+  addImagesAriaLabel: "画像・動画を追加（最大4件）",
   visibilityAriaLabel: "公開範囲",
   visibilityPublic: "🌐 パブリック",
   visibilityFollowers: "🔒 フォロワー",
@@ -447,7 +448,8 @@ const JA_MESSAGES: Messages = {
   flashInvalidDomain: "有効なドメイン名を入力してください",
   flashInvalidEmail: "有効なメールアドレスを入力してください",
   flashInvalidImage: "対応していない画像形式、またはサイズ上限（10MB）を超えています",
-  flashPostEmpty: "本文または画像を入力してください",
+  flashInvalidMedia: "対応していないファイル形式、またはサイズ上限（画像 10MB / 動画 100MB）を超えています",
+  flashPostEmpty: "本文または画像・動画を入力してください",
 };
 
 const EN_MESSAGES: Messages = {
@@ -527,7 +529,7 @@ const EN_MESSAGES: Messages = {
   cwPlaceholder: "Content warning (optional)",
   contentPlaceholder: "What's on your mind?",
   contentAriaLabel: "Post content",
-  addImagesAriaLabel: "Add images (up to 4)",
+  addImagesAriaLabel: "Add images or videos (up to 4)",
   visibilityAriaLabel: "Visibility",
   visibilityPublic: "🌐 Public",
   visibilityFollowers: "🔒 Followers",
@@ -598,7 +600,8 @@ const EN_MESSAGES: Messages = {
   flashInvalidDomain: "Please enter a valid domain name",
   flashInvalidEmail: "Please enter a valid email address",
   flashInvalidImage: "Unsupported image format or file exceeds 10 MB limit",
-  flashPostEmpty: "Post must contain text or at least one image",
+  flashInvalidMedia: "Unsupported media format or file exceeds size limit (10 MB image / 100 MB video)",
+  flashPostEmpty: "Post must contain text or at least one image/video",
 };
 
 export function getMessages(locale?: string | null): Messages {

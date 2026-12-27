@@ -11,6 +11,11 @@ export interface ClientMessages {
   draftSaved: string;
   removeImage: string;
   maxImagesWarning: (max: number) => string;
+  unsupportedMediaWarning: string;
+  preparingVideo: string;
+  uploadingVideo: (percent: number) => string;
+  publishingPost: string;
+  videoUploadFailed: string;
   noAltText: string;
   loadMore: string;
   loadingMore: string;
@@ -29,7 +34,13 @@ const JA_CLIENT: ClientMessages = {
   draftRestored: "下書きを復元しました",
   draftSaved: "保存済",
   removeImage: "削除",
-  maxImagesWarning: (max) => `画像は最大 ${max} 枚まで添付できます。超過分は除外されました。`,
+  maxImagesWarning: (max) => `画像・動画は最大 ${max} 件まで添付できます。超過分は除外されました。`,
+  unsupportedMediaWarning:
+    "対応形式は画像（JPEG/PNG/WebP/AVIF/GIF・10MBまで）と動画（MP4/WebM・100MBまで）です。",
+  preparingVideo: "動画を最適化中（メタデータ除去）...",
+  uploadingVideo: (percent) => `動画をアップロード中... ${percent}%`,
+  publishingPost: "投稿中...",
+  videoUploadFailed: "動画のアップロードに失敗しました",
   noAltText: "代替テキストなし",
   loadMore: "もっと見る",
   loadingMore: "読み込み中...",
@@ -48,7 +59,13 @@ const EN_CLIENT: ClientMessages = {
   draftRestored: "Draft restored",
   draftSaved: "Saved",
   removeImage: "Remove",
-  maxImagesWarning: (max) => `Up to ${max} images can be attached. Extra files were skipped.`,
+  maxImagesWarning: (max) => `Up to ${max} images/videos can be attached. Extra files were skipped.`,
+  unsupportedMediaWarning:
+    "Supported formats: images (JPEG/PNG/WebP/AVIF/GIF, up to 10 MB) and videos (MP4/WebM, up to 100 MB).",
+  preparingVideo: "Optimizing video (stripping metadata)...",
+  uploadingVideo: (percent) => `Uploading video... ${percent}%`,
+  publishingPost: "Publishing...",
+  videoUploadFailed: "Failed to upload video",
   noAltText: "No alt text",
   loadMore: "Load more",
   loadingMore: "Loading...",

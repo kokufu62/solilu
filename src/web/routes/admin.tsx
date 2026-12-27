@@ -41,8 +41,18 @@ import {
   normalizeLocale,
   normalizeTimezone,
 } from "../../i18n/index.js";
-import { processUploadedImage, processUploadedSiteIcon } from "../../media/processor.js";
+import {
+  ALLOWED_VIDEO_MIME_TYPES,
+  MAX_VIDEO_UPLOAD_BYTES,
+  isVideoMimeType,
+  processUploadedImage,
+  processUploadedSiteIcon,
+  processUploadedVideo,
+} from "../../media/processor.js";
 import type { MediaStorage } from "../../media/storage.js";
+import { inspectMp4RangeReader } from "../../media/video-mp4.js";
+import { inspectWebmPrefix } from "../../media/video-webm.js";
+import { decryptSecret, encryptSecret, type EncryptedPayload } from "../../security/crypto.js";
 import { sanitizePlainText } from "../../security/sanitize.js";
 import {
   AdminComposePage,
@@ -58,6 +68,132 @@ const DOMAIN_REGEX =
 const SIMPLE_EMAIL_REGEX = /^[^\s@?&#/\\]+@[^\s@?&#/\\]+\.[^\s@?&#/\\]+$/;
 const MAX_POST_MARKDOWN_LEN = 10_000;
 const MAX_LEGAL_MARKDOWN_LEN = 50_000;
+const DIRECT_GCS_UPLOAD_THRESHOLD_BYTES = 20 * 1024 * 1024; // 20 MiB (safely below Cloud Run 32 MiB limit)
+const UPLOADED_MEDIA_TOKEN_TTL_MS = 60 * 60 * 1000; // 1 hour
+const SAFE_VIDEO_STORAGE_KEY_REGEX = /^posts\/[a-zA-Z0-9_-]+\.(mp4|webm)$/;
+const SAFE_POSTER_STORAGE_KEY_REGEX = /^posts\/[a-zA-Z0-9_-]+\.webp$/;
+
+interface DirectUploadTicketPayload {
+  v: 1;
+  kind: "direct-upload-ticket";
+  actorId: number;
+  exp: number;
+  storagePath: string;
+  mediaType: "video/mp4" | "video/webm";
+}
+
+interface UploadedMediaTokenPayload {
+  v: 1;
+  actorId: number;
+  exp: number;
+  storagePath: string;
+  publicUrl: string;
+  mediaType: "video/mp4" | "video/webm";
+  width: number;
+  height: number;
+  blurhash: string | null;
+  posterStoragePath: string | null;
+  posterUrl: string | null;
+}
+
+function encodeDirectUploadTicket(
+  payload: DirectUploadTicketPayload,
+  encryptionKey: string,
+): string {
+  const encrypted = encryptSecret(JSON.stringify(payload), encryptionKey);
+  return Buffer.from(JSON.stringify(encrypted), "utf8").toString("base64url");
+}
+
+function decodeDirectUploadTicket(
+  ticket: string,
+  expectedActorId: number,
+  encryptionKey: string,
+): DirectUploadTicketPayload | null {
+  try {
+    const raw = Buffer.from(ticket, "base64url").toString("utf8");
+    const encrypted = JSON.parse(raw) as EncryptedPayload;
+    if (
+      !encrypted ||
+      typeof encrypted.encryptedPrivateKey !== "string" ||
+      typeof encrypted.iv !== "string" ||
+      typeof encrypted.authTag !== "string"
+    ) {
+      return null;
+    }
+    const plaintext = decryptSecret(encrypted, encryptionKey);
+    const data = JSON.parse(plaintext) as DirectUploadTicketPayload;
+    if (
+      data.v !== 1 ||
+      data.kind !== "direct-upload-ticket" ||
+      data.actorId !== expectedActorId ||
+      typeof data.exp !== "number" ||
+      data.exp < Date.now() ||
+      typeof data.storagePath !== "string" ||
+      !SAFE_VIDEO_STORAGE_KEY_REGEX.test(data.storagePath) ||
+      (data.mediaType !== "video/mp4" && data.mediaType !== "video/webm")
+    ) {
+      return null;
+    }
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+function encodeUploadedMediaToken(
+  payload: UploadedMediaTokenPayload,
+  encryptionKey: string,
+): string {
+  const encrypted = encryptSecret(JSON.stringify(payload), encryptionKey);
+  return Buffer.from(JSON.stringify(encrypted), "utf8").toString("base64url");
+}
+
+function decodeUploadedMediaToken(
+  token: string,
+  expectedActorId: number,
+  encryptionKey: string,
+): UploadedMediaTokenPayload | null {
+  try {
+    const raw = Buffer.from(token, "base64url").toString("utf8");
+    const encrypted = JSON.parse(raw) as EncryptedPayload;
+    if (
+      !encrypted ||
+      typeof encrypted.encryptedPrivateKey !== "string" ||
+      typeof encrypted.iv !== "string" ||
+      typeof encrypted.authTag !== "string"
+    ) {
+      return null;
+    }
+    const plaintext = decryptSecret(encrypted, encryptionKey);
+    const data = JSON.parse(plaintext) as UploadedMediaTokenPayload;
+    if (
+      data.v !== 1 ||
+      data.actorId !== expectedActorId ||
+      typeof data.exp !== "number" ||
+      data.exp < Date.now() ||
+      typeof data.storagePath !== "string" ||
+      !SAFE_VIDEO_STORAGE_KEY_REGEX.test(data.storagePath) ||
+      typeof data.publicUrl !== "string" ||
+      !ALLOWED_VIDEO_MIME_TYPES.has(data.mediaType) ||
+      typeof data.width !== "number" ||
+      data.width <= 0 ||
+      typeof data.height !== "number" ||
+      data.height <= 0
+    ) {
+      return null;
+    }
+    if (
+      data.posterStoragePath !== null &&
+      (typeof data.posterStoragePath !== "string" ||
+        !SAFE_POSTER_STORAGE_KEY_REGEX.test(data.posterStoragePath))
+    ) {
+      return null;
+    }
+    return data;
+  } catch {
+    return null;
+  }
+}
 
 function normalizeDomainInput(raw: string): string {
   const trimmed = raw.trim().toLowerCase();
@@ -364,7 +500,299 @@ export function registerAdminRoutes(
     return c.redirect("/");
   });
 
-  // Create new post (or self-reply) with optional multiple EXIF-stripped image uploads (up to 4)
+  // Video pre-upload APIs (supports both server-side processing and direct GCS uploads for >20 MiB videos)
+  adminApp.post("/media/video/init", async (c) => {
+    const session = c.get("adminSession");
+    if (!verifyCsrfRequest(c, config, session)) {
+      return c.json({ error: "Invalid CSRF token" }, 403);
+    }
+
+    const [actorRow] = await dbCtx.db.select().from(actor).limit(1);
+    if (!actorRow || actorRow.state !== "active") {
+      return c.json({ error: "Posting is currently paused" }, 409);
+    }
+
+    const body = (await c.req.json().catch(() => ({}))) as {
+      contentType?: unknown;
+      size?: unknown;
+      preferDirect?: unknown;
+    };
+    const contentType =
+      typeof body.contentType === "string" ? body.contentType.trim().toLowerCase() : "";
+    const size = typeof body.size === "number" ? body.size : Number(body.size);
+
+    if (!ALLOWED_VIDEO_MIME_TYPES.has(contentType)) {
+      return c.json({ error: "Unsupported video MIME type (expected MP4 or WebM)" }, 400);
+    }
+    if (!Number.isFinite(size) || size <= 0 || size > MAX_VIDEO_UPLOAD_BYTES) {
+      return c.json(
+        { error: `Video size must be between 1 byte and ${MAX_VIDEO_UPLOAD_BYTES} bytes` },
+        400,
+      );
+    }
+
+    const ext = contentType === "video/webm" ? "webm" : "mp4";
+    const useDirectGcs =
+      config.MEDIA_BACKEND === "gcs" &&
+      typeof mediaStorage.createDirectUploadUrl === "function" &&
+      (size > DIRECT_GCS_UPLOAD_THRESHOLD_BYTES || body.preferDirect === true);
+
+    if (useDirectGcs) {
+      try {
+        const storageKey = `posts/${uuidv7()}.${ext}`;
+        const target = await mediaStorage.createDirectUploadUrl!(
+          storageKey,
+          contentType,
+          config.APP_ORIGIN,
+        );
+        const uploadTicket = encodeDirectUploadTicket(
+          {
+            v: 1,
+            kind: "direct-upload-ticket",
+            actorId: session.actorId,
+            exp: Date.now() + UPLOADED_MEDIA_TOKEN_TTL_MS,
+            storagePath: target.storagePath,
+            mediaType: contentType as "video/mp4" | "video/webm",
+          },
+          config.APP_ENCRYPTION_KEY,
+        );
+        return c.json({
+          mode: "direct-gcs" as const,
+          uploadUrl: target.uploadUrl,
+          uploadTicket,
+          storagePath: target.storagePath,
+          publicUrl: target.publicUrl,
+        });
+      } catch (err) {
+        console.error("[solilu] Failed to create direct GCS video upload session:", err);
+        if (size > DIRECT_GCS_UPLOAD_THRESHOLD_BYTES) {
+          return c.json({ error: "Failed to initialize direct GCS video upload" }, 500);
+        }
+        // Fall back to server upload for videos small enough for Cloud Run
+      }
+    }
+
+    return c.json({
+      mode: "server" as const,
+      uploadUrl: "/admin/media/video/upload",
+    });
+  });
+
+  adminApp.post("/media/video/upload", async (c) => {
+    const session = c.get("adminSession");
+    const form = await c.req.parseBody();
+    const submittedCsrf =
+      typeof form.csrf_token === "string" ? form.csrf_token : undefined;
+    if (!verifyCsrfRequest(c, config, session, submittedCsrf)) {
+      return c.json({ error: "Invalid CSRF token" }, 403);
+    }
+
+    const [actorRow] = await dbCtx.db.select().from(actor).limit(1);
+    if (!actorRow || actorRow.state !== "active") {
+      return c.json({ error: "Posting is currently paused" }, 409);
+    }
+
+    const videoFile = form.video;
+    if (!(videoFile instanceof File) || videoFile.size === 0) {
+      return c.json({ error: "Missing video file" }, 400);
+    }
+
+    let processedVideo: Awaited<ReturnType<typeof processUploadedVideo>>;
+    try {
+      const rawBuf = Buffer.from(await videoFile.arrayBuffer());
+      processedVideo = await processUploadedVideo(rawBuf, videoFile.type);
+    } catch (err) {
+      console.warn("[solilu] Video upload validation failed:", err);
+      return c.json(
+        { error: err instanceof Error ? err.message : "Invalid video file" },
+        400,
+      );
+    }
+
+    let processedPoster: Awaited<ReturnType<typeof processUploadedImage>> | null = null;
+    if (form.poster instanceof File && form.poster.size > 0) {
+      try {
+        const posterBuf = Buffer.from(await form.poster.arrayBuffer());
+        processedPoster = await processUploadedImage(posterBuf, form.poster.type);
+      } catch (err) {
+        console.warn("[solilu] Ignoring invalid video poster image:", err);
+      }
+    }
+
+    const uploadedKeys: string[] = [];
+    try {
+      const videoKey = `posts/${uuidv7()}.${processedVideo.extension}`;
+      const storedVideo = await mediaStorage.put(
+        videoKey,
+        processedVideo.buffer,
+        processedVideo.mediaType,
+      );
+      uploadedKeys.push(storedVideo.storagePath);
+
+      let posterStoragePath: string | null = null;
+      let posterUrl: string | null = null;
+      let blurhash: string | null = null;
+
+      if (processedPoster) {
+        const posterKey = `posts/${uuidv7()}.${processedPoster.extension}`;
+        const storedPoster = await mediaStorage.put(
+          posterKey,
+          processedPoster.buffer,
+          processedPoster.mediaType,
+        );
+        uploadedKeys.push(storedPoster.storagePath);
+        posterStoragePath = storedPoster.storagePath;
+        posterUrl = storedPoster.publicUrl;
+        blurhash = processedPoster.blurhash;
+      }
+
+      const payload: UploadedMediaTokenPayload = {
+        v: 1,
+        actorId: session.actorId,
+        exp: Date.now() + UPLOADED_MEDIA_TOKEN_TTL_MS,
+        storagePath: storedVideo.storagePath,
+        publicUrl: storedVideo.publicUrl,
+        mediaType: processedVideo.mediaType,
+        width: processedVideo.width,
+        height: processedVideo.height,
+        blurhash,
+        posterStoragePath,
+        posterUrl,
+      };
+
+      const token = encodeUploadedMediaToken(payload, config.APP_ENCRYPTION_KEY);
+      return c.json({
+        token,
+        publicUrl: payload.publicUrl,
+        posterUrl: payload.posterUrl,
+        mediaType: payload.mediaType,
+        width: payload.width,
+        height: payload.height,
+      });
+    } catch (err) {
+      await Promise.allSettled(uploadedKeys.map((k) => mediaStorage.delete(k)));
+      console.error("[solilu] Failed to store uploaded video:", err);
+      return c.json({ error: "Failed to store uploaded video" }, 500);
+    }
+  });
+
+  adminApp.post("/media/video/complete", async (c) => {
+    const session = c.get("adminSession");
+    const form = await c.req.parseBody();
+    const submittedCsrf =
+      typeof form.csrf_token === "string" ? form.csrf_token : undefined;
+    if (!verifyCsrfRequest(c, config, session, submittedCsrf)) {
+      return c.json({ error: "Invalid CSRF token" }, 403);
+    }
+
+    const [actorRow] = await dbCtx.db.select().from(actor).limit(1);
+    if (!actorRow || actorRow.state !== "active") {
+      return c.json({ error: "Posting is currently paused" }, 409);
+    }
+
+    const rawTicket = String(form.upload_ticket ?? "").trim();
+    const ticket = decodeDirectUploadTicket(
+      rawTicket,
+      session.actorId,
+      config.APP_ENCRYPTION_KEY,
+    );
+    if (!ticket) {
+      return c.json({ error: "Invalid or expired upload ticket" }, 400);
+    }
+    const { storagePath, mediaType } = ticket;
+
+    if (!mediaStorage.getObjectInfo || !mediaStorage.readRange) {
+      return c.json({ error: "Direct upload verification is not supported by storage backend" }, 400);
+    }
+
+    const info = await mediaStorage.getObjectInfo(storagePath);
+    if (!info || info.size <= 0 || info.size > MAX_VIDEO_UPLOAD_BYTES) {
+      await mediaStorage.delete(storagePath).catch(() => {});
+      return c.json({ error: "Uploaded video is missing or exceeds size limit" }, 400);
+    }
+
+    let width = 0;
+    let height = 0;
+    try {
+      if (mediaType === "video/mp4") {
+        const inspected = await inspectMp4RangeReader({
+          size: info.size,
+          async read(start: number, end: number): Promise<Uint8Array> {
+            const chunk = await mediaStorage.readRange!(storagePath, start, end);
+            if (!chunk) throw new Error("Failed to read MP4 byte range from storage");
+            return chunk;
+          },
+        });
+        if (inspected.hasMetadata) {
+          throw new Error("MP4 still contains unstripped metadata boxes");
+        }
+        width = inspected.width;
+        height = inspected.height;
+      } else {
+        const prefixLen = Math.min(info.size, 256 * 1024);
+        const prefix = await mediaStorage.readRange(storagePath, 0, prefixLen);
+        if (!prefix) throw new Error("Failed to read WebM prefix from storage");
+        const inspected = inspectWebmPrefix(prefix);
+        width = inspected.width;
+        height = inspected.height;
+      }
+    } catch (err) {
+      await mediaStorage.delete(storagePath).catch(() => {});
+      console.warn("[solilu] Direct video upload verification failed:", err);
+      return c.json(
+        { error: err instanceof Error ? err.message : "Invalid uploaded video" },
+        400,
+      );
+    }
+
+    let posterStoragePath: string | null = null;
+    let posterUrl: string | null = null;
+    let blurhash: string | null = null;
+
+    if (form.poster instanceof File && form.poster.size > 0) {
+      try {
+        const posterBuf = Buffer.from(await form.poster.arrayBuffer());
+        const processedPoster = await processUploadedImage(posterBuf, form.poster.type);
+        const posterKey = `posts/${uuidv7()}.${processedPoster.extension}`;
+        const storedPoster = await mediaStorage.put(
+          posterKey,
+          processedPoster.buffer,
+          processedPoster.mediaType,
+        );
+        posterStoragePath = storedPoster.storagePath;
+        posterUrl = storedPoster.publicUrl;
+        blurhash = processedPoster.blurhash;
+      } catch (err) {
+        console.warn("[solilu] Ignoring invalid video poster image:", err);
+      }
+    }
+
+    const payload: UploadedMediaTokenPayload = {
+      v: 1,
+      actorId: session.actorId,
+      exp: Date.now() + UPLOADED_MEDIA_TOKEN_TTL_MS,
+      storagePath,
+      publicUrl: info.publicUrl,
+      mediaType,
+      width,
+      height,
+      blurhash,
+      posterStoragePath,
+      posterUrl,
+    };
+
+    const token = encodeUploadedMediaToken(payload, config.APP_ENCRYPTION_KEY);
+    return c.json({
+      token,
+      publicUrl: payload.publicUrl,
+      posterUrl: payload.posterUrl,
+      mediaType: payload.mediaType,
+      width: payload.width,
+      height: payload.height,
+    });
+  });
+
+  // Create new post (or self-reply) with optional multiple EXIF-stripped images and/or sanitized videos (up to 4)
   adminApp.post("/posts", async (c) => {
     const session = c.get("adminSession");
     const form = await c.req.parseBody({ all: true });
@@ -401,10 +829,44 @@ export function registerAdminRoutes(
       );
     }
 
-    // Preserve pairing between uploaded files and ALT texts before filtering empty slots
-    const rawImageFields = [
+    // Parse pre-uploaded media tokens (from client-side video uploader)
+    const rawTokens = Array.isArray(form.uploaded_media_tokens)
+      ? form.uploaded_media_tokens.map((v) => String(v ?? ""))
+      : form.uploaded_media_tokens !== undefined
+        ? [String(form.uploaded_media_tokens ?? "")]
+        : [];
+    const rawTokenAlts = Array.isArray(form.uploaded_media_alts)
+      ? form.uploaded_media_alts.map((v) => String(v ?? ""))
+      : form.uploaded_media_alts !== undefined
+        ? [String(form.uploaded_media_alts ?? "")]
+        : [];
+
+    const preUploadedAttachments: Array<{
+      payload: UploadedMediaTokenPayload;
+      alt: string;
+    }> = [];
+    const seenPreUploadedPaths = new Set<string>();
+    for (let i = 0; i < rawTokens.length && preUploadedAttachments.length < 4; i++) {
+      const tokenStr = rawTokens[i]?.trim();
+      if (!tokenStr) continue;
+      const decoded = decodeUploadedMediaToken(
+        tokenStr,
+        session.actorId,
+        config.APP_ENCRYPTION_KEY,
+      );
+      if (!decoded) {
+        return c.redirect(composeBackUrl + encodeURIComponent(t.flashInvalidMedia));
+      }
+      if (seenPreUploadedPaths.has(decoded.storagePath)) continue;
+      seenPreUploadedPaths.add(decoded.storagePath);
+      preUploadedAttachments.push({ payload: decoded, alt: rawTokenAlts[i] ?? "" });
+    }
+
+    // Preserve pairing between directly uploaded files (images or videos) and ALT texts before filtering empty slots
+    const rawMediaFields = [
       ...(Array.isArray(form.images) ? form.images : form.images ? [form.images] : []),
       ...(Array.isArray(form.image) ? form.image : form.image ? [form.image] : []),
+      ...(Array.isArray(form.media) ? form.media : form.media ? [form.media] : []),
     ];
     const rawAlts = Array.isArray(form.image_alts)
       ? form.image_alts.map((v) => String(v ?? ""))
@@ -414,15 +876,16 @@ export function registerAdminRoutes(
           ? [firstStr(form.image_alt)]
           : [];
 
-    const pairedImages: Array<{ file: File; alt: string }> = [];
-    for (let i = 0; i < rawImageFields.length && pairedImages.length < 4; i++) {
-      const candidate = rawImageFields[i];
+    const remainingSlots = Math.max(0, 4 - preUploadedAttachments.length);
+    const pairedFiles: Array<{ file: File; alt: string }> = [];
+    for (let i = 0; i < rawMediaFields.length && pairedFiles.length < remainingSlots; i++) {
+      const candidate = rawMediaFields[i];
       if (candidate instanceof File && candidate.size > 0) {
-        pairedImages.push({ file: candidate, alt: rawAlts[i] ?? "" });
+        pairedFiles.push({ file: candidate, alt: rawAlts[i] ?? "" });
       }
     }
 
-    if (!contentMarkdown.trim() && pairedImages.length === 0) {
+    if (!contentMarkdown.trim() && pairedFiles.length === 0 && preUploadedAttachments.length === 0) {
       return c.redirect(composeBackUrl + encodeURIComponent(t.flashPostEmpty));
     }
 
@@ -433,23 +896,60 @@ export function registerAdminRoutes(
       }
     }
 
-    // Process all images in memory before writing anything to storage
-    const processedImages: Array<{
-      processed: Awaited<ReturnType<typeof processUploadedImage>>;
+    // Process all directly uploaded media in memory before writing anything to storage
+    const processedFiles: Array<{
+      buffer: Buffer;
+      mediaType: string;
+      extension: string;
+      width: number;
+      height: number;
+      blurhash: string | null;
       alt: string;
     }> = [];
     try {
-      for (const { file, alt } of pairedImages) {
+      for (const { file, alt } of pairedFiles) {
         const rawBuf = Buffer.from(await file.arrayBuffer());
-        const processed = await processUploadedImage(rawBuf, file.type);
-        processedImages.push({ processed, alt });
+        if (isVideoMimeType(file.type)) {
+          const processed = await processUploadedVideo(rawBuf, file.type);
+          processedFiles.push({
+            buffer: processed.buffer,
+            mediaType: processed.mediaType,
+            extension: processed.extension,
+            width: processed.width,
+            height: processed.height,
+            blurhash: null,
+            alt,
+          });
+        } else {
+          const processed = await processUploadedImage(rawBuf, file.type);
+          processedFiles.push({
+            buffer: processed.buffer,
+            mediaType: processed.mediaType,
+            extension: processed.extension,
+            width: processed.width,
+            height: processed.height,
+            blurhash: processed.blurhash,
+            alt,
+          });
+        }
       }
     } catch (err) {
-      console.warn("[solilu] Image upload validation failed:", err);
-      return c.redirect(composeBackUrl + encodeURIComponent(t.flashInvalidImage));
+      console.warn("[solilu] Media upload validation failed:", err);
+      const cleanupKeys: string[] = [];
+      for (const pre of preUploadedAttachments) {
+        cleanupKeys.push(pre.payload.storagePath);
+        if (pre.payload.posterStoragePath) cleanupKeys.push(pre.payload.posterStoragePath);
+      }
+      await Promise.allSettled(cleanupKeys.map((k) => mediaStorage.delete(k)));
+      return c.redirect(composeBackUrl + encodeURIComponent(t.flashInvalidMedia));
     }
 
     const uploadedKeys: string[] = [];
+    for (const pre of preUploadedAttachments) {
+      uploadedKeys.push(pre.payload.storagePath);
+      if (pre.payload.posterStoragePath) uploadedKeys.push(pre.payload.posterStoragePath);
+    }
+
     const attachments: Array<{
       storagePath: string;
       publicUrl: string;
@@ -458,21 +958,37 @@ export function registerAdminRoutes(
       width: number;
       height: number;
       blurhash: string | null;
+      posterStoragePath?: string | null;
+      posterUrl?: string | null;
     }> = [];
 
     try {
-      for (const { processed, alt } of processedImages) {
-        const storageKey = `posts/${uuidv7()}.${processed.extension}`;
-        const stored = await mediaStorage.put(storageKey, processed.buffer, processed.mediaType);
+      for (const item of processedFiles) {
+        const storageKey = `posts/${uuidv7()}.${item.extension}`;
+        const stored = await mediaStorage.put(storageKey, item.buffer, item.mediaType);
         uploadedKeys.push(stored.storagePath);
         attachments.push({
           storagePath: stored.storagePath,
           publicUrl: stored.publicUrl,
-          mediaType: processed.mediaType,
+          mediaType: item.mediaType,
+          altText: item.alt,
+          width: item.width,
+          height: item.height,
+          blurhash: item.blurhash,
+        });
+      }
+
+      for (const { payload, alt } of preUploadedAttachments) {
+        attachments.push({
+          storagePath: payload.storagePath,
+          publicUrl: payload.publicUrl,
+          mediaType: payload.mediaType,
           altText: alt,
-          width: processed.width,
-          height: processed.height,
-          blurhash: processed.blurhash,
+          width: payload.width,
+          height: payload.height,
+          blurhash: payload.blurhash,
+          posterStoragePath: payload.posterStoragePath,
+          posterUrl: payload.posterUrl,
         });
       }
 

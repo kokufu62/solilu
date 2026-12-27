@@ -17,10 +17,14 @@ function buildFeedEntryHtml(post: PostWithAttachments): string {
   const mediaHtml =
     post.attachments.length > 0
       ? post.attachments
-          .map(
-            (att) =>
-              `<p><img src="${escapeXml(att.publicUrl)}" alt="${escapeXml(att.altText)}" /></p>`,
-          )
+          .map((att) => {
+            if (att.mediaType.toLowerCase().startsWith("video/")) {
+              const posterAttr = att.posterUrl ? ` poster="${escapeXml(att.posterUrl)}"` : "";
+              const label = att.altText ? escapeXml(att.altText) : "Video";
+              return `<p><video controls preload="metadata" src="${escapeXml(att.publicUrl)}"${posterAttr}><a href="${escapeXml(att.publicUrl)}">${label}</a></video></p>`;
+            }
+            return `<p><img src="${escapeXml(att.publicUrl)}" alt="${escapeXml(att.altText)}" /></p>`;
+          })
           .join("")
       : "";
   const fullBody = `${post.contentHtml}${mediaHtml}`;
