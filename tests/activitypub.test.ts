@@ -98,6 +98,10 @@ describe("ActivityPub protocol, guardrails, GUI, PWA, and feeds", () => {
     expect(actorDoc.webfinger).toBe("acct:alice@solilu.example");
     expect(actorDoc.discoverable).toBe(false);
     expect(actorDoc.indexable).toBe(false);
+    // Misskey requires `publicKey` to be a single object with string `id` (not an array)
+    expect(Array.isArray(actorDoc.publicKey)).toBe(false);
+    expect(typeof (actorDoc.publicKey as { id?: unknown } | undefined)?.id).toBe("string");
+    expect(Array.isArray(actorDoc.assertionMethod)).toBe(true);
 
     // Equivalent ld+json profile Accept header
     const ldRes = await instance.app.request("https://solilu.example/users/alice", {
