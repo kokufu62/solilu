@@ -233,14 +233,6 @@ export function PostCard({
                           : "h-48 w-full object-cover sm:h-56"
                       }
                     />
-                    {att.altText && (
-                      <span
-                        title={att.altText}
-                        class="absolute bottom-2 left-2 rounded bg-stone-950/70 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-white"
-                      >
-                        ALT
-                      </span>
-                    )}
                   </button>
                 )}
               </figure>
