@@ -26,6 +26,8 @@ export function createApp(
   options: {
     mediaStorage?: MediaStorage;
     autoProcessLocalQueue?: boolean;
+    remoteFollowFetch?: typeof fetch;
+    validateRemoteFollowUrl?: (url: string) => Promise<unknown>;
   } = {},
 ): AppInstance {
   const app = new Hono();
@@ -66,10 +68,18 @@ export function createApp(
   });
 
   const authSizeLimit = createBodySizeLimiter(32 * 1024); // 32 KiB max WebAuthn JSON payload
+  const remoteFollowRateLimit = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: 15,
+    keyPrefix: "remote-follow",
+    trustProxy: config.TRUST_PROXY,
+  });
+  const remoteFollowSizeLimit = createBodySizeLimiter(4 * 1024); // 4 KiB max remote follow form/JSON payload
 
   app.use("/inbox", inboxRateLimit, inboxSizeLimit);
   app.use("/users/*/inbox", inboxRateLimit, inboxSizeLimit);
   app.use("/admin/auth/*", authRateLimit, authSizeLimit);
+  app.use("/follow/remote", remoteFollowRateLimit, remoteFollowSizeLimit);
 
   // STRICT SPEC.md GUARDRAIL: Followers list MUST NEVER be exposed publicly (always 403)
   app.all("/users/:username/followers", (c) => {
@@ -177,7 +187,10 @@ export function createApp(
   registerPwaAndStaticRoutes(app, dbCtx);
   registerFeedRoutes(app, dbCtx, config);
   registerAdminRoutes(app, dbCtx, config, federation, mediaStorage);
-  registerPublicRoutes(app, dbCtx, config, mediaStorage);
+  registerPublicRoutes(app, dbCtx, config, mediaStorage, {
+    remoteFollowFetch: options.remoteFollowFetch,
+    validateRemoteFollowUrl: options.validateRemoteFollowUrl,
+  });
 
   return { app, federation, mediaStorage, localQueue };
 }
