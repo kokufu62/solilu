@@ -53,7 +53,7 @@ import type { MediaStorage } from "../../media/storage.js";
 import { inspectMp4RangeReader } from "../../media/video-mp4.js";
 import { inspectWebmPrefix } from "../../media/video-webm.js";
 import { decryptSecret, encryptSecret, type EncryptedPayload } from "../../security/crypto.js";
-import { sanitizePlainText } from "../../security/sanitize.js";
+import { renderMarkdownToSafeHtml, sanitizePlainText } from "../../security/sanitize.js";
 import {
   AdminComposePage,
   AdminEditPostPage,
@@ -498,6 +498,22 @@ export function registerAdminRoutes(
     }
     await destroyAdminSession(c, config, dbCtx);
     return c.redirect("/");
+  });
+
+  // Render live Markdown/HTML formatting preview using the exact same sanitizer as published posts
+  adminApp.post("/preview", async (c) => {
+    const session = c.get("adminSession");
+    if (!verifyCsrfRequest(c, config, session)) {
+      return c.json({ error: "Invalid CSRF token" }, 403);
+    }
+    const body = (await c.req.json().catch(() => ({}))) as { contentMarkdown?: unknown };
+    const raw =
+      typeof body.contentMarkdown === "string"
+        ? body.contentMarkdown.slice(0, MAX_POST_MARKDOWN_LEN)
+        : "";
+    const html = raw.trim() ? renderMarkdownToSafeHtml(raw, config.APP_ORIGIN) : "";
+    c.header("Cache-Control", "no-store");
+    return c.json({ html });
   });
 
   // Video pre-upload APIs (supports both server-side processing and direct GCS uploads for >20 MiB videos)

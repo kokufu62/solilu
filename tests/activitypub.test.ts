@@ -789,4 +789,41 @@ describe("ActivityPub protocol, guardrails, GUI, PWA, and feeds", () => {
     const afterPosterRes = await instance.app.request(uploadJson.posterUrl);
     expect(afterPosterRes.status).toBe(404);
   });
+
+  it("serves CSRF-protected /admin/preview with sanitized Markdown and <ruby> HTML", async () => {
+    const [actorRow] = await dbCtx.db.select().from(actor).limit(1);
+    const session = await createAdminSession(dbCtx, actorRow!.id);
+    const cookieHeader = `${SESSION_COOKIE_NAME}=${session.rawToken}`;
+
+    // Missing CSRF token must be rejected
+    const noCsrf = await instance.app.request("https://solilu.example/admin/preview", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: cookieHeader,
+        Origin: config.APP_ORIGIN,
+      },
+      body: JSON.stringify({ contentMarkdown: "**hello**" }),
+    });
+    expect(noCsrf.status).toBe(403);
+
+    // Valid authenticated request returns sanitized preview HTML
+    const okRes = await instance.app.request("https://solilu.example/admin/preview", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: cookieHeader,
+        Origin: config.APP_ORIGIN,
+        "X-CSRF-Token": session.csrfToken,
+      },
+      body: JSON.stringify({
+        contentMarkdown: "**太字** <ruby>漢字<rt>かんじ</rt></ruby> <script>alert(1)</script>",
+      }),
+    });
+    expect(okRes.status).toBe(200);
+    const json = (await okRes.json()) as { html: string };
+    expect(json.html).toContain("<strong>太字</strong>");
+    expect(json.html).toContain("<ruby>漢字<rp>(</rp><rt>かんじ</rt><rp>)</rp></ruby>");
+    expect(json.html).not.toContain("<script");
+  });
 });

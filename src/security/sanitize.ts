@@ -3,6 +3,18 @@ import sanitizeHtml from "sanitize-html";
 
 const HASHTAG_REGEX = /(^|[\s(「『【（])#([\p{L}\p{N}_][\p{L}\p{N}_-]{0,49})/gu;
 
+function ensureRubyFallbackRp(sanitizedHtml: string): string {
+  return sanitizedHtml.replace(/<ruby>([\s\S]*?)<\/ruby>/g, (_full, inner: string) => {
+    if (!inner.includes("<rt>") || inner.includes("<rp>")) {
+      return `<ruby>${inner}</ruby>`;
+    }
+    const withRp = inner
+      .replace(/<rt>/g, "<rp>(</rp><rt>")
+      .replace(/<\/rt>/g, "</rt><rp>)</rp>");
+    return `<ruby>${withRp}</ruby>`;
+  });
+}
+
 export function extractHashtags(markdown: string): string[] {
   // Strip fenced code blocks and inline code before scanning hashtags
   const withoutCode = markdown
@@ -21,8 +33,8 @@ export function extractHashtags(markdown: string): string[] {
 }
 
 export function renderMarkdownToSafeHtml(markdown: string, origin: string): string {
-  // Replace bare hashtags outside URLs with markdown links before rendering
-  const withHashtagLinks = markdown
+  // Replace bare hashtags outside code blocks, inline code, and URLs
+  const preprocessed = markdown
     .split(/(```[\s\S]*?```|`[^`]*`|https?:\/\/\S+)/g)
     .map((segment, index) => {
       if (index % 2 === 1) return segment;
@@ -34,13 +46,13 @@ export function renderMarkdownToSafeHtml(markdown: string, origin: string): stri
     })
     .join("");
 
-  const rawHtml = marked.parse(withHashtagLinks, {
+  const rawHtml = marked.parse(preprocessed, {
     async: false,
     breaks: true,
     gfm: true,
   }) as string;
 
-  return sanitizeHtml(rawHtml, {
+  const sanitized = sanitizeHtml(rawHtml, {
     allowedTags: [
       "p",
       "br",
@@ -48,6 +60,15 @@ export function renderMarkdownToSafeHtml(markdown: string, origin: string): stri
       "strong",
       "em",
       "del",
+      "s",
+      "u",
+      "small",
+      "sup",
+      "sub",
+      "ruby",
+      "rt",
+      "rp",
+      "hr",
       "code",
       "pre",
       "blockquote",
@@ -79,6 +100,8 @@ export function renderMarkdownToSafeHtml(markdown: string, origin: string): stri
       },
     },
   }).trim();
+
+  return ensureRubyFallbackRp(sanitized);
 }
 
 export function sanitizePlainText(input: string, maxLength = 500): string {

@@ -120,6 +120,56 @@ describe("Security: Markdown rendering, hashtag extraction & XSS sanitization", 
     expect(html).toContain('rel="tag"');
     expect(html).toContain("https://solilu.example/tags/solilu");
   });
+
+  it("supports minimal practical text formatting and <ruby> with automatic <rp> fallback", () => {
+    const md = [
+      "**太字** *斜体* ~~打消~~ <s>取消</s> <u>下線</u> <small>補足</small> m<sup>2</sup> H<sub>2</sub>O",
+      "",
+      "---",
+      "",
+      "<ruby>東京<rt>とうきょう</rt></ruby> / <ruby>大阪<rp>（</rp><rt>おおさか</rt><rp>）</rp></ruby>",
+      "",
+      "Inline code: `<ruby>変換しない<rt>テスト</rt></ruby>`",
+    ].join("\n");
+
+    const html = renderMarkdownToSafeHtml(md, "https://solilu.example");
+    expect(html).toContain("<strong>太字</strong>");
+    expect(html).toContain("<em>斜体</em>");
+    expect(html).toContain("<del>打消</del>");
+    expect(html).toContain("<s>取消</s>");
+    expect(html).toContain("<u>下線</u>");
+    expect(html).toContain("<small>補足</small>");
+    expect(html).toContain("m<sup>2</sup>");
+    expect(html).toContain("H<sub>2</sub>O");
+    expect(html).toContain("<hr");
+
+    // Auto <rp> fallback for <ruby> without <rp>, preserving custom <rp> without duplication
+    expect(html).toContain("<ruby>東京<rp>(</rp><rt>とうきょう</rt><rp>)</rp></ruby>");
+    expect(html).toContain("<ruby>大阪<rp>（</rp><rt>おおさか</rt><rp>）</rp></ruby>");
+
+    // Code spans must remain escaped literals
+    expect(html).toContain("<code>&lt;ruby&gt;変換しない&lt;rt&gt;テスト&lt;/rt&gt;&lt;/ruby&gt;</code>");
+  });
+
+  it("strips attributes and XSS payloads from formatting tags", () => {
+    const md = [
+      `<ruby onclick="alert(1)" style="color:red">漢字<rt class="evil">かんじ</rt></ruby>`,
+      `<small onmouseover="alert(2)">note</small>`,
+      `<u style="background:url(javascript:alert(3))">under</u>`,
+      `<ruby><script>alert(4)</script>漢字<rt><img src=x onerror=alert(5)>かんじ</rt></ruby>`,
+    ].join("\n");
+
+    const html = renderMarkdownToSafeHtml(md, "https://solilu.example");
+    expect(html).not.toContain("onclick");
+    expect(html).not.toContain("onmouseover");
+    expect(html).not.toContain("style=");
+    expect(html).not.toContain('class="evil"');
+    expect(html).not.toContain("<script");
+    expect(html).not.toContain("<img");
+    expect(html).toContain("<ruby>漢字<rp>(</rp><rt>かんじ</rt><rp>)</rp></ruby>");
+    expect(html).toContain("<small>note</small>");
+    expect(html).toContain("<u>under</u>");
+  });
 });
 
 describe("Security: Hardening regressions (Node 22 safeFetch, path traversal, returnTo, rate-limit IP)", () => {
