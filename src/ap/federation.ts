@@ -227,7 +227,9 @@ export function createAppFederation(
           sharedInbox: ctx.getInboxUri(),
         }),
         followers: ctx.getFollowersUri(identifier),
-        publicKeys: keys.map((k) => k.cryptographicKey),
+        // Expose single RSA publicKey object for Misskey/Mastodon compatibility (Misskey rejects publicKey arrays),
+        // while exposing both RSA and Ed25519 keys via assertionMethods (Multikey / FEP-8b32 / RFC 9421).
+        publicKey: keys[0]?.cryptographicKey,
         assertionMethods: keys.map((k) => k.multikey),
         discoverable: actorRow.discoverable,
         indexable: actorRow.indexable,
@@ -280,6 +282,14 @@ export function createAppFederation(
         pairs.push(pair);
       }
       return pairs;
+    })
+    .mapHandle(async (_ctx, username) => {
+      const [actorRow] = await dbCtx.db
+        .select({ username: actor.username })
+        .from(actor)
+        .where(eq(actor.username, username))
+        .limit(1);
+      return actorRow?.username ?? null;
     });
 
   // Outbox collection (required by W3C ActivityPub Section 4.1): public non-deleted posts only
@@ -611,7 +621,7 @@ export async function federateActorProfileUpdate(
       sharedInbox: ctx.getInboxUri(),
     }),
     followers: followersUri,
-    publicKeys: keys.map((k) => k.cryptographicKey),
+    publicKey: keys[0]?.cryptographicKey,
     assertionMethods: keys.map((k) => k.multikey),
     discoverable: actorRow.discoverable,
     indexable: actorRow.indexable,
