@@ -193,8 +193,17 @@ export interface Messages {
 
   // Profile & Follow
   follow: string;
-  followHelp: string;
   copyHandleAriaLabel: string;
+  remoteFollowInputLabel: string;
+  remoteFollowPlaceholder: string;
+  remoteFollowButton: string;
+  remoteFollowOrCopy: string;
+  remoteFollowErrorInvalid: string;
+  remoteFollowErrorSelf: string;
+  remoteFollowErrorBlocked: string;
+  remoteFollowErrorNotFound: string;
+  remoteFollowErrorNetwork: string;
+  remoteFollowErrorUnavailable: string;
 
   // Posts & Timeline
   setupIncompletePre: string;
@@ -355,8 +364,17 @@ const JA_MESSAGES: Messages = {
   newPostAriaLabel: "新しい投稿を書く",
 
   follow: "フォロー",
-  followHelp: "お使いの Fediverse サーバーで検索してフォロー",
   copyHandleAriaLabel: "ハンドルをコピー",
+  remoteFollowInputLabel: "アカウントまたはサーバー名",
+  remoteFollowPlaceholder: "@user@misskey.io / mastodon.social",
+  remoteFollowButton: "フォロー画面を開く",
+  remoteFollowOrCopy: "またはハンドルをコピー",
+  remoteFollowErrorInvalid: "アカウント（例: @user@example.com）またはサーバー名を入力してください",
+  remoteFollowErrorSelf: "このサーバー自身のアカウントは指定できません",
+  remoteFollowErrorBlocked: "このサーバーはフォロー対象外です",
+  remoteFollowErrorNotFound: "指定されたサーバーでリモートフォロー先が見つかりませんでした。下のハンドルをコピーして検索してください",
+  remoteFollowErrorNetwork: "指定されたサーバーへ接続できませんでした。ドメイン名を確認するか、下のハンドルをコピーしてください",
+  remoteFollowErrorUnavailable: "現在このアカウントはフォローできません",
 
   setupIncompletePre: "初期セットアップが未完了です。CLI で ",
   setupIncompletePost: " を実行してください。",
@@ -521,8 +539,17 @@ const EN_MESSAGES: Messages = {
   newPostAriaLabel: "Write a new post",
 
   follow: "Follow",
-  followHelp: "Search this handle on your Fediverse server to follow",
   copyHandleAriaLabel: "Copy handle",
+  remoteFollowInputLabel: "Your Fediverse account or server",
+  remoteFollowPlaceholder: "@user@misskey.io / mastodon.social",
+  remoteFollowButton: "Continue to follow",
+  remoteFollowOrCopy: "Or copy handle",
+  remoteFollowErrorInvalid: "Enter a Fediverse account (e.g. @user@example.com) or server domain",
+  remoteFollowErrorSelf: "Cannot remote-follow from this server itself",
+  remoteFollowErrorBlocked: "This server cannot be used for remote follow",
+  remoteFollowErrorNotFound: "Could not find a remote follow endpoint on that server. Copy the handle below and search instead",
+  remoteFollowErrorNetwork: "Could not reach the specified server. Check the domain or copy the handle below",
+  remoteFollowErrorUnavailable: "This account is currently unavailable to follow",
 
   setupIncompletePre: "Initial setup is not complete. Run ",
   setupIncompletePost: " via the CLI.",

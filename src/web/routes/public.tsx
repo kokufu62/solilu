@@ -1,12 +1,18 @@
 import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import { Readable } from "node:stream";
+import { inArray } from "drizzle-orm";
 import type { Context, Hono } from "hono";
 import { getThreadForPost, listPublicPostsPage } from "../../ap/posts.js";
+import {
+  getDomainAndParents,
+  parseRemoteFollowInput,
+  resolveRemoteSubscribeUrl,
+} from "../../ap/remote-follow.js";
 import { getAdminSession } from "../../auth/session.js";
 import type { AppConfig } from "../../config.js";
 import type { DatabaseContext } from "../../db/index.js";
-import { actor, siteSettings, type SiteSettingsRow } from "../../db/schema.js";
+import { actor, blockedDomains, siteSettings, type SiteSettingsRow } from "../../db/schema.js";
 import { getDefaultLegalMarkdown, getMessages } from "../../i18n/index.js";
 import type { MediaStorage } from "../../media/storage.js";
 import { renderMarkdownToSafeHtml } from "../../security/sanitize.js";
@@ -59,6 +65,10 @@ export function registerPublicRoutes(
   dbCtx: DatabaseContext,
   config: AppConfig,
   mediaStorage: MediaStorage,
+  options: {
+    remoteFollowFetch?: typeof fetch;
+    validateRemoteFollowUrl?: (url: string) => Promise<unknown>;
+  } = {},
 ): void {
   const handleTimeline = async (c: Context, activeTag?: string) => {
     const [settings, [actorRow], session] = await Promise.all([
@@ -242,6 +252,116 @@ export function registerPublicRoutes(
         isAdmin={Boolean(session)}
       />,
     );
+  });
+
+  // Remote Follow (OStatus subscribe) resolver: POST /follow/remote
+  app.post("/follow/remote", async (c) => {
+    c.header("Cache-Control", "no-store");
+    const wantsJson = (c.req.header("accept") ?? "").toLowerCase().includes("application/json");
+    const [settings, [actorRow]] = await Promise.all([
+      getOrDefaultSiteSettings(dbCtx),
+      dbCtx.db.select().from(actor).limit(1),
+    ]);
+    const t = getMessages(settings.locale);
+
+    const respondError = (message: string, status: 400 | 403 | 404 | 410 | 422) => {
+      if (wantsJson) {
+        return c.json({ error: message }, status);
+      }
+      return c.text(message, status);
+    };
+
+    if (!actorRow) {
+      return respondError(t.remoteFollowErrorUnavailable, 404);
+    }
+    if (actorRow.state === "tombstoned") {
+      return respondError(t.remoteFollowErrorUnavailable, 410);
+    }
+
+    let rawAccount = "";
+    const contentType = (c.req.header("content-type") ?? "").toLowerCase();
+    if (contentType.includes("application/json")) {
+      try {
+        const body = (await c.req.json()) as { account?: unknown };
+        if (typeof body?.account === "string") {
+          rawAccount = body.account;
+        }
+      } catch {
+        return respondError(t.remoteFollowErrorInvalid, 400);
+      }
+    } else {
+      try {
+        const form = await c.req.parseBody();
+        if (typeof form.account === "string") {
+          rawAccount = form.account;
+        }
+      } catch {
+        return respondError(t.remoteFollowErrorInvalid, 400);
+      }
+    }
+
+    const parsed = parseRemoteFollowInput(rawAccount);
+    if (!parsed) {
+      return respondError(t.remoteFollowErrorInvalid, 400);
+    }
+
+    const localHost = new URL(config.APP_ORIGIN).hostname.toLowerCase();
+    if (parsed.domain === localHost) {
+      return respondError(t.remoteFollowErrorSelf, 400);
+    }
+
+    const inputDomainCandidates = getDomainAndParents(parsed.domain);
+    if (inputDomainCandidates.length > 0) {
+      const [blocked] = await dbCtx.db
+        .select()
+        .from(blockedDomains)
+        .where(inArray(blockedDomains.domain, inputDomainCandidates))
+        .limit(1);
+      if (blocked) {
+        return respondError(t.remoteFollowErrorBlocked, 403);
+      }
+    }
+
+    const targetActorUrl = `${config.APP_ORIGIN.replace(/\/+$/, "")}/users/${encodeURIComponent(actorRow.username)}`;
+    const result = await resolveRemoteSubscribeUrl({
+      domain: parsed.domain,
+      acct: parsed.acct,
+      targetActorUrl,
+      localHost,
+      safeFetch: options.remoteFollowFetch,
+      validateUrl: options.validateRemoteFollowUrl,
+    });
+
+    if (!result.ok) {
+      if (result.code === "self_domain") {
+        return respondError(t.remoteFollowErrorSelf, 400);
+      }
+      if (result.code === "ssrf_blocked") {
+        return respondError(t.remoteFollowErrorInvalid, 400);
+      }
+      if (result.code === "network_error") {
+        return respondError(t.remoteFollowErrorNetwork, 422);
+      }
+      return respondError(t.remoteFollowErrorNotFound, 422);
+    }
+
+    // Re-check resolved host against blocked domains (in case of delegated lrdd)
+    const resolvedDomainCandidates = getDomainAndParents(result.resolvedHost);
+    if (resolvedDomainCandidates.length > 0) {
+      const [blockedResolved] = await dbCtx.db
+        .select()
+        .from(blockedDomains)
+        .where(inArray(blockedDomains.domain, resolvedDomainCandidates))
+        .limit(1);
+      if (blockedResolved) {
+        return respondError(t.remoteFollowErrorBlocked, 403);
+      }
+    }
+
+    if (wantsJson) {
+      return c.json({ redirectUrl: result.redirectUrl }, 200);
+    }
+    return c.redirect(result.redirectUrl, 303);
   });
 
   // Local media serving with HTTP Range (206 Partial Content) support for video playback & seeking
