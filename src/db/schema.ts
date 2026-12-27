@@ -41,6 +41,9 @@ export const actor = pgTable("actor", {
   headerUrl: text("header_url"),
   discoverable: boolean("discoverable").notNull().default(false),
   indexable: boolean("indexable").notNull().default(false),
+  followPolicy: text("follow_policy", { enum: ["auto", "manual", "closed"] })
+    .notNull()
+    .default("auto"),
   state: text("state", { enum: ["active", "deleting", "tombstoned"] })
     .notNull()
     .default("active"),
@@ -193,6 +196,33 @@ export const blockedDomains = pgTable("blocked_domains", {
   blockedAt: timestamp("blocked_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+export const followRequests = pgTable(
+  "follow_requests",
+  {
+    actorUri: text("actor_uri").primaryKey(),
+    inboxUri: text("inbox_uri").notNull(),
+    sharedInboxUri: text("shared_inbox_uri"),
+    domain: text("domain").notNull(),
+    followActivityId: text("follow_activity_id"),
+    requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("follow_requests_domain_idx").on(table.domain),
+    index("follow_requests_requested_at_idx").on(table.requestedAt),
+  ],
+);
+
+export const blockedActors = pgTable(
+  "blocked_actors",
+  {
+    actorUri: text("actor_uri").primaryKey(),
+    domain: text("domain").notNull(),
+    reason: text("reason").notNull().default(""),
+    blockedAt: timestamp("blocked_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("blocked_actors_domain_idx").on(table.domain)],
+);
+
 export const decommissionDeliveries = pgTable("decommission_deliveries", {
   inboxUri: text("inbox_uri").primaryKey(),
   status: text("status", {
@@ -211,6 +241,9 @@ export type ActorKeyRow = typeof actorKeys.$inferSelect;
 export type PasskeyRow = typeof passkeys.$inferSelect;
 export type PostRow = typeof posts.$inferSelect;
 export type PostAttachmentRow = typeof postAttachments.$inferSelect;
+export type FollowPolicy = "auto" | "manual" | "closed";
 export type FollowerRow = typeof followers.$inferSelect;
+export type FollowRequestRow = typeof followRequests.$inferSelect;
 export type BlockedDomainRow = typeof blockedDomains.$inferSelect;
+export type BlockedActorRow = typeof blockedActors.$inferSelect;
 export type DecommissionDeliveryRow = typeof decommissionDeliveries.$inferSelect;

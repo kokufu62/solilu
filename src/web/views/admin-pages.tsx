@@ -1,7 +1,10 @@
 import type { PostWithAttachments } from "../../ap/posts.js";
 import type {
   ActorRow,
+  BlockedActorRow,
   BlockedDomainRow,
+  FollowerRow,
+  FollowRequestRow,
   PasskeyRow,
   SiteSettingsRow,
 } from "../../db/schema.js";
@@ -341,6 +344,19 @@ export function AdminComposePage({
   );
 }
 
+function safeExternalActorHref(actorUri: string): string | null {
+  try {
+    const u = new URL(actorUri);
+    return u.protocol === "https:" || u.protocol === "http:" ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+
+function formatActorDisplay(actorUri: string): string {
+  return actorUri.replace(/^https?:\/\//i, "");
+}
+
 /**
  * Dedicated administration & settings screen (/admin)
  */
@@ -349,7 +365,10 @@ export function AdminSettingsPage({
   actorRow,
   origin,
   followerStats,
+  followerList = [],
+  pendingRequests = [],
   blocked,
+  blockedActorList = [],
   registeredPasskeys,
   csrfToken,
   flashMessage,
@@ -357,8 +376,11 @@ export function AdminSettingsPage({
   settings: SiteSettingsRow;
   actorRow: ActorRow;
   origin: string;
-  followerStats: { active: number; dead: number };
+  followerStats: { active: number; dead: number; pending?: number };
+  followerList?: FollowerRow[];
+  pendingRequests?: FollowRequestRow[];
   blocked: BlockedDomainRow[];
+  blockedActorList?: BlockedActorRow[];
   registeredPasskeys: PasskeyRow[];
   csrfToken: string;
   flashMessage?: string;
@@ -369,12 +391,16 @@ export function AdminSettingsPage({
   const timezoneOptions = COMMON_TIMEZONES.includes(currentTimezone)
     ? COMMON_TIMEZONES
     : [currentTimezone, ...COMMON_TIMEZONES];
+  const pendingCount = followerStats.pending ?? pendingRequests.length;
+  const totalFollowers = followerStats.active + followerStats.dead;
   const openAdvanced = Boolean(
     flashMessage &&
       (flashMessage.includes("Passkey") ||
         flashMessage.includes("ブロック") ||
         flashMessage.includes("Blocked") ||
         flashMessage.includes("Unblocked") ||
+        flashMessage.includes("blocked") ||
+        flashMessage.includes("unblocked") ||
         flashMessage.includes("連合設定") ||
         flashMessage.includes("Federation")),
   );
@@ -417,19 +443,206 @@ export function AdminSettingsPage({
         </div>
       )}
 
-      {/* Followers summary */}
+      {/* Followers summary, follow policy, pending requests & private operator follower list (no remote avatars) */}
       <section class="mb-3.5 rounded-xl border border-green-200/80 bg-white p-3.5 shadow-xs">
         <h2 class="text-xs font-bold text-stone-600">{t.followersHeading}</h2>
-        <div class="mt-2 grid grid-cols-2 gap-2 text-center">
+        <div
+          class={`mt-2 grid gap-2 text-center ${
+            pendingCount > 0 || actorRow.followPolicy === "manual" ? "grid-cols-3" : "grid-cols-2"
+          }`}
+        >
           <div class="rounded-lg bg-green-50 p-2">
             <div class="text-lg font-bold text-green-800">{followerStats.active}</div>
             <div class="text-[11px] text-green-700/80">{t.followersActive}</div>
           </div>
+          {(pendingCount > 0 || actorRow.followPolicy === "manual") && (
+            <div class="rounded-lg bg-amber-50 p-2">
+              <div class="text-lg font-bold text-amber-800">{pendingCount}</div>
+              <div class="text-[11px] text-amber-800/80">{t.followersPending}</div>
+            </div>
+          )}
           <div class="rounded-lg bg-stone-50 p-2">
             <div class="text-lg font-bold text-stone-500">{followerStats.dead}</div>
             <div class="text-[11px] text-stone-500">{t.followersDead}</div>
           </div>
         </div>
+
+        {/* Follow policy selector */}
+        <form method="post" action="/admin/follow-policy" class="mt-3 flex flex-wrap items-end gap-2">
+          <input type="hidden" name="csrf_token" value={csrfToken} />
+          <label class="min-w-[180px] flex-1 text-[11px] font-medium text-stone-500">
+            {t.followPolicyLabel}
+            <select
+              name="follow_policy"
+              class="solilu-select mt-1 w-full cursor-pointer rounded-xl border border-green-200 bg-white py-1.5 text-xs text-stone-700 focus:border-green-500 focus:outline-none"
+            >
+              <option value="auto" selected={actorRow.followPolicy === "auto"}>
+                {t.followPolicyAuto}
+              </option>
+              <option value="manual" selected={actorRow.followPolicy === "manual"}>
+                {t.followPolicyManual}
+              </option>
+              <option value="closed" selected={actorRow.followPolicy === "closed"}>
+                {t.followPolicyClosed}
+              </option>
+            </select>
+          </label>
+          <button
+            type="submit"
+            class="shrink-0 cursor-pointer rounded-xl bg-green-500 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-green-600"
+          >
+            {t.save}
+          </button>
+        </form>
+
+        {/* Pending follow requests (text-only, strictly no remote avatar images) */}
+        {(pendingRequests.length > 0 || actorRow.followPolicy === "manual") && (
+          <div class="mt-3 border-t border-green-100 pt-3">
+            <h3 class="text-[11px] font-bold text-stone-600">{t.followRequestsHeading}</h3>
+            {pendingRequests.length === 0 ? (
+              <p class="mt-1.5 text-[11px] text-stone-400">{t.followRequestsEmpty}</p>
+            ) : (
+              <ul class="mt-2 divide-y divide-green-100 text-xs">
+                {pendingRequests.map((req) => {
+                  const href = safeExternalActorHref(req.actorUri);
+                  return (
+                    <li
+                      key={req.actorUri}
+                      class="flex flex-wrap items-center justify-between gap-2 py-2"
+                    >
+                      <div class="min-w-0 flex-1">
+                        {href ? (
+                          <a
+                            href={href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="block truncate font-mono text-[11px] text-green-800 hover:underline"
+                          >
+                            {formatActorDisplay(req.actorUri)}
+                          </a>
+                        ) : (
+                          <span class="block truncate font-mono text-[11px] text-stone-700">
+                            {formatActorDisplay(req.actorUri)}
+                          </span>
+                        )}
+                      </div>
+                      <div class="flex shrink-0 items-center gap-1.5">
+                        <form method="post" action="/admin/follow-requests/approve">
+                          <input type="hidden" name="csrf_token" value={csrfToken} />
+                          <input type="hidden" name="actor_uri" value={req.actorUri} />
+                          <button
+                            type="submit"
+                            class="cursor-pointer rounded-lg bg-green-500 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-green-600"
+                          >
+                            {t.approve}
+                          </button>
+                        </form>
+                        <form method="post" action="/admin/follow-requests/reject">
+                          <input type="hidden" name="csrf_token" value={csrfToken} />
+                          <input type="hidden" name="actor_uri" value={req.actorUri} />
+                          <button
+                            type="submit"
+                            class="cursor-pointer rounded-lg border border-stone-200 bg-white px-2.5 py-1 text-[11px] text-stone-600 hover:border-red-200 hover:text-red-600"
+                          >
+                            {t.reject}
+                          </button>
+                        </form>
+                        <form
+                          method="post"
+                          action="/admin/actor-blocks"
+                          onsubmit={`return confirm(${JSON.stringify(t.confirmBlockActor)})`}
+                        >
+                          <input type="hidden" name="csrf_token" value={csrfToken} />
+                          <input type="hidden" name="actor_uri" value={req.actorUri} />
+                          <button
+                            type="submit"
+                            class="cursor-pointer px-1.5 py-1 text-[11px] text-red-600 hover:underline"
+                          >
+                            {t.block}
+                          </button>
+                        </form>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        )}
+
+        {/* Collapsible operator-only follower list (text-only, strictly no remote avatar images) */}
+        <details class="mt-3 border-t border-green-100 pt-2.5">
+          <summary class="cursor-pointer select-none text-[11px] font-medium text-stone-500 hover:text-green-800">
+            {t.followersListToggle(totalFollowers)}
+          </summary>
+          {followerList.length === 0 ? (
+            <p class="mt-2 text-[11px] text-stone-400">{t.followersListEmpty}</p>
+          ) : (
+            <ul class="mt-2 divide-y divide-green-100 text-xs">
+              {followerList.map((f) => {
+                const href = safeExternalActorHref(f.actorUri);
+                return (
+                  <li
+                    key={f.actorUri}
+                    class="flex flex-wrap items-center justify-between gap-2 py-1.5"
+                  >
+                    <div class="flex min-w-0 flex-1 items-center gap-1.5">
+                      {href ? (
+                        <a
+                          href={href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          class="truncate font-mono text-[11px] text-stone-700 hover:text-green-800 hover:underline"
+                        >
+                          {formatActorDisplay(f.actorUri)}
+                        </a>
+                      ) : (
+                        <span class="truncate font-mono text-[11px] text-stone-700">
+                          {formatActorDisplay(f.actorUri)}
+                        </span>
+                      )}
+                      {f.isDead && (
+                        <span class="shrink-0 rounded bg-stone-100 px-1.5 py-0.5 text-[10px] text-stone-500">
+                          {t.followersDead}
+                        </span>
+                      )}
+                    </div>
+                    <div class="flex shrink-0 items-center gap-2">
+                      <form
+                        method="post"
+                        action="/admin/followers/remove"
+                        onsubmit={`return confirm(${JSON.stringify(t.confirmRemoveFollower)})`}
+                      >
+                        <input type="hidden" name="csrf_token" value={csrfToken} />
+                        <input type="hidden" name="actor_uri" value={f.actorUri} />
+                        <button
+                          type="submit"
+                          class="cursor-pointer text-[11px] text-stone-500 hover:text-red-600 hover:underline"
+                        >
+                          {t.removeFollower}
+                        </button>
+                      </form>
+                      <form
+                        method="post"
+                        action="/admin/actor-blocks"
+                        onsubmit={`return confirm(${JSON.stringify(t.confirmBlockActor)})`}
+                      >
+                        <input type="hidden" name="csrf_token" value={csrfToken} />
+                        <input type="hidden" name="actor_uri" value={f.actorUri} />
+                        <button
+                          type="submit"
+                          class="cursor-pointer text-[11px] text-red-600 hover:underline"
+                        >
+                          {t.block}
+                        </button>
+                      </form>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </details>
       </section>
 
       {/* Profile */}
@@ -649,7 +862,7 @@ export function AdminSettingsPage({
             <span>{t.serverIcon}</span>
             <div class="mt-1.5 flex items-center gap-3">
               <img
-                src={settings.siteIconUrl || "/icons/solilu-mark.svg?v=36"}
+                src={settings.siteIconUrl || "/icons/solilu-mark.svg?v=37"}
                 alt=""
                 width="40"
                 height="40"
@@ -897,6 +1110,61 @@ export function AdminSettingsPage({
                         aria-label={t.unblock}
                         title={t.unblock}
                         class="text-red-600 hover:underline"
+                      >
+                        {t.unblock}
+                      </button>
+                    </form>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <hr class="border-green-100" />
+
+          {/* Account Blocklist (text-only, strictly no remote avatar images) */}
+          <div>
+            <h2 class="text-xs font-bold text-stone-700">{t.actorBlockHeading}</h2>
+            <form method="post" action="/admin/actor-blocks" class="mt-2.5 flex flex-wrap gap-2">
+              <input type="hidden" name="csrf_token" value={csrfToken} />
+              <input
+                type="text"
+                name="account"
+                required
+                placeholder={t.actorBlockPlaceholder}
+                class="min-w-[160px] flex-1 rounded-xl border border-green-200 px-3 py-1.5 text-xs focus:border-green-500 focus:outline-none"
+              />
+              <input
+                type="text"
+                name="reason"
+                placeholder={t.memoPlaceholder}
+                class="min-w-[120px] flex-1 rounded-xl border border-green-200 px-3 py-1.5 text-xs focus:border-green-500 focus:outline-none"
+              />
+              <button
+                type="submit"
+                class="cursor-pointer rounded-xl bg-green-500 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-green-600"
+              >
+                {t.add}
+              </button>
+            </form>
+            {blockedActorList.length > 0 && (
+              <ul class="mt-2.5 divide-y divide-green-100 text-xs">
+                {blockedActorList.map((b) => (
+                  <li key={b.actorUri} class="flex items-center justify-between gap-2 py-1.5">
+                    <div class="min-w-0 truncate">
+                      <span class="font-mono text-[11px] font-semibold text-stone-700">
+                        {formatActorDisplay(b.actorUri)}
+                      </span>
+                      {b.reason && <span class="ml-2 text-stone-400">{b.reason}</span>}
+                    </div>
+                    <form method="post" action="/admin/actor-blocks/delete" class="shrink-0">
+                      <input type="hidden" name="csrf_token" value={csrfToken} />
+                      <input type="hidden" name="actor_uri" value={b.actorUri} />
+                      <button
+                        type="submit"
+                        aria-label={t.unblock}
+                        title={t.unblock}
+                        class="cursor-pointer text-red-600 hover:underline"
                       >
                         {t.unblock}
                       </button>

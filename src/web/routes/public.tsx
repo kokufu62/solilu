@@ -277,6 +277,9 @@ export function registerPublicRoutes(
     if (actorRow.state === "tombstoned") {
       return respondError(t.remoteFollowErrorUnavailable, 410);
     }
+    if (actorRow.followPolicy === "closed") {
+      return respondError(t.remoteFollowErrorClosed, 403);
+    }
 
     let rawAccount = "";
     const contentType = (c.req.header("content-type") ?? "").toLowerCase();

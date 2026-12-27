@@ -85,6 +85,13 @@
       "when": 1798346868198,
       "tag": "0011_sudden_sister_grimm",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798364618742,
+      "tag": "0012_handy_lionheart",
+      "breakpoints": true
     }
   ]
 }

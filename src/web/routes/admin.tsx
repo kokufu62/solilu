@@ -3,13 +3,21 @@ import { count, desc, eq, like, or } from "drizzle-orm";
 import { Hono } from "hono";
 import { setCookie } from "hono/cookie";
 import { uuidv7 } from "uuidv7";
-import { federateActorProfileUpdate, type AppFederation } from "../../ap/federation.js";
+import {
+  approveFollowRequest,
+  blockActorAndReject,
+  federateActorProfileUpdate,
+  rejectFollowRequest,
+  removeFollower,
+  type AppFederation,
+} from "../../ap/federation.js";
 import {
   createAndFederatePost,
   deleteAndFederatePost,
   getPostWithAttachments,
   updateAndFederatePost,
 } from "../../ap/posts.js";
+import { resolveActorUriForBlock } from "../../ap/remote-follow.js";
 import { requireAdminAuth, type AdminVariables } from "../../auth/middleware.js";
 import {
   createAdminSession,
@@ -29,10 +37,13 @@ import type { AppConfig } from "../../config.js";
 import type { DatabaseContext } from "../../db/index.js";
 import {
   actor,
+  blockedActors,
   blockedDomains,
   followers,
+  followRequests,
   passkeys,
   siteSettings,
+  type FollowPolicy,
 } from "../../db/schema.js";
 import {
   defaultTimezoneForLocale,
@@ -257,6 +268,10 @@ export function registerAdminRoutes(
   config: AppConfig,
   federation: AppFederation,
   mediaStorage: MediaStorage,
+  options: {
+    remoteFollowFetch?: typeof fetch;
+    validateRemoteFollowUrl?: (url: string) => Promise<unknown>;
+  } = {},
 ): void {
   // Publicly accessible admin auth pages
   app.get("/admin/login", async (c) => {
@@ -456,14 +471,22 @@ export function registerAdminRoutes(
       [actorRow],
       [activeCount],
       [deadCount],
+      [pendingCount],
+      followerList,
+      pendingRequests,
       blocked,
+      blockedActorList,
       registeredPasskeys,
     ] = await Promise.all([
       getOrDefaultSiteSettings(dbCtx),
       dbCtx.db.select().from(actor).limit(1),
       dbCtx.db.select({ value: count() }).from(followers).where(eq(followers.isDead, false)),
       dbCtx.db.select({ value: count() }).from(followers).where(eq(followers.isDead, true)),
+      dbCtx.db.select({ value: count() }).from(followRequests),
+      dbCtx.db.select().from(followers).orderBy(desc(followers.followedAt)).limit(200),
+      dbCtx.db.select().from(followRequests).orderBy(desc(followRequests.requestedAt)).limit(200),
       dbCtx.db.select().from(blockedDomains).orderBy(desc(blockedDomains.blockedAt)),
+      dbCtx.db.select().from(blockedActors).orderBy(desc(blockedActors.blockedAt)),
       dbCtx.db.select().from(passkeys).orderBy(desc(passkeys.createdAt)),
     ]);
 
@@ -481,8 +504,12 @@ export function registerAdminRoutes(
         followerStats={{
           active: Number(activeCount?.value ?? 0),
           dead: Number(deadCount?.value ?? 0),
+          pending: Number(pendingCount?.value ?? 0),
         }}
+        followerList={followerList}
+        pendingRequests={pendingRequests}
         blocked={blocked}
+        blockedActorList={blockedActorList}
         registeredPasskeys={registeredPasskeys}
         csrfToken={session.csrfToken}
         flashMessage={flash}
@@ -1142,13 +1169,157 @@ export function registerAdminRoutes(
           target: blockedDomains.domain,
           set: { reason, blockedAt: new Date() },
         });
-      // Immediately drop existing followers from the blocked domain and its subdomains
+      // Immediately drop existing followers and pending requests from the blocked domain and its subdomains
       await tx
         .delete(followers)
         .where(or(eq(followers.domain, domain), like(followers.domain, `%.${domain}`)));
+      await tx
+        .delete(followRequests)
+        .where(or(eq(followRequests.domain, domain), like(followRequests.domain, `%.${domain}`)));
     });
 
     return c.redirect("/admin?msg=" + encodeURIComponent(t.flashDomainBlocked(domain)));
+  });
+
+  // Follow policy management (auto / manual / closed)
+  adminApp.post("/follow-policy", async (c) => {
+    const session = c.get("adminSession");
+    const form = await c.req.parseBody();
+    if (!verifyCsrfRequest(c, config, session, String(form.csrf_token ?? ""))) {
+      return c.text("Invalid CSRF token", 403);
+    }
+
+    const rawPolicy = String(form.follow_policy ?? "auto").trim();
+    const followPolicy: FollowPolicy =
+      rawPolicy === "manual" || rawPolicy === "closed" ? rawPolicy : "auto";
+
+    await dbCtx.db
+      .update(actor)
+      .set({
+        followPolicy,
+        updatedAt: new Date(),
+      })
+      .where(eq(actor.id, session.actorId));
+
+    await federateActorProfileUpdate(dbCtx, config, federation).catch((err) => {
+      console.warn("[solilu] Failed to federate follow policy update:", err);
+    });
+
+    const settings = await getOrDefaultSiteSettings(dbCtx);
+    const t = getMessages(settings.locale);
+    return c.redirect("/admin?msg=" + encodeURIComponent(t.flashFollowPolicyUpdated));
+  });
+
+  // Approve pending follow request
+  adminApp.post("/follow-requests/approve", async (c) => {
+    const session = c.get("adminSession");
+    const form = await c.req.parseBody();
+    if (!verifyCsrfRequest(c, config, session, String(form.csrf_token ?? ""))) {
+      return c.text("Invalid CSRF token", 403);
+    }
+
+    const actorUri = String(form.actor_uri ?? "").trim();
+    const approved = actorUri
+      ? await approveFollowRequest(dbCtx, config, federation, actorUri)
+      : false;
+
+    const settings = await getOrDefaultSiteSettings(dbCtx);
+    const t = getMessages(settings.locale);
+    return c.redirect(
+      "/admin?msg=" +
+        encodeURIComponent(approved ? t.flashFollowRequestApproved : t.flashFollowRequestNotFound),
+    );
+  });
+
+  // Reject pending follow request
+  adminApp.post("/follow-requests/reject", async (c) => {
+    const session = c.get("adminSession");
+    const form = await c.req.parseBody();
+    if (!verifyCsrfRequest(c, config, session, String(form.csrf_token ?? ""))) {
+      return c.text("Invalid CSRF token", 403);
+    }
+
+    const actorUri = String(form.actor_uri ?? "").trim();
+    const rejected = actorUri
+      ? await rejectFollowRequest(dbCtx, config, federation, actorUri)
+      : false;
+
+    const settings = await getOrDefaultSiteSettings(dbCtx);
+    const t = getMessages(settings.locale);
+    return c.redirect(
+      "/admin?msg=" +
+        encodeURIComponent(rejected ? t.flashFollowRequestRejected : t.flashFollowRequestNotFound),
+    );
+  });
+
+  // Remove existing follower (sends Reject(Follow) and deletes from followers)
+  adminApp.post("/followers/remove", async (c) => {
+    const session = c.get("adminSession");
+    const form = await c.req.parseBody();
+    if (!verifyCsrfRequest(c, config, session, String(form.csrf_token ?? ""))) {
+      return c.text("Invalid CSRF token", 403);
+    }
+
+    const actorUri = String(form.actor_uri ?? "").trim();
+    const removed = actorUri ? await removeFollower(dbCtx, config, federation, actorUri) : false;
+
+    const settings = await getOrDefaultSiteSettings(dbCtx);
+    const t = getMessages(settings.locale);
+    return c.redirect(
+      "/admin?msg=" + encodeURIComponent(removed ? t.flashFollowerRemoved : t.flashFollowerNotFound),
+    );
+  });
+
+  // Account-level blocklist management
+  adminApp.post("/actor-blocks", async (c) => {
+    const session = c.get("adminSession");
+    const form = await c.req.parseBody();
+    if (!verifyCsrfRequest(c, config, session, String(form.csrf_token ?? ""))) {
+      return c.text("Invalid CSRF token", 403);
+    }
+
+    const settings = await getOrDefaultSiteSettings(dbCtx);
+    const t = getMessages(settings.locale);
+    const rawTarget = String(form.actor_uri ?? form.account ?? "").trim();
+    const reason = sanitizePlainText(String(form.reason ?? ""), 200);
+    const localHost = new URL(config.APP_ORIGIN).hostname.toLowerCase();
+
+    const resolved = await resolveActorUriForBlock({
+      rawInput: rawTarget,
+      localHost,
+      allowPrivateAddress: config.ALLOW_PRIVATE_ADDRESS,
+      safeFetch: options.remoteFollowFetch,
+      validateUrl: options.validateRemoteFollowUrl,
+    });
+
+    if (!resolved.ok) {
+      return c.redirect("/admin?msg=" + encodeURIComponent(t.flashInvalidActorBlock));
+    }
+
+    await blockActorAndReject(dbCtx, config, federation, {
+      actorUri: resolved.actorUri,
+      domain: resolved.domain,
+      reason,
+    });
+
+    return c.redirect("/admin?msg=" + encodeURIComponent(t.flashActorBlocked));
+  });
+
+  adminApp.post("/actor-blocks/delete", async (c) => {
+    const session = c.get("adminSession");
+    const form = await c.req.parseBody();
+    if (!verifyCsrfRequest(c, config, session, String(form.csrf_token ?? ""))) {
+      return c.text("Invalid CSRF token", 403);
+    }
+
+    const actorUri = String(form.actor_uri ?? "").trim();
+    if (actorUri) {
+      await dbCtx.db.delete(blockedActors).where(eq(blockedActors.actorUri, actorUri));
+    }
+
+    const settings = await getOrDefaultSiteSettings(dbCtx);
+    const t = getMessages(settings.locale);
+    return c.redirect("/admin?msg=" + encodeURIComponent(t.flashActorUnblocked));
   });
 
   adminApp.post("/blocks/delete", async (c) => {
