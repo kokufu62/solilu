@@ -1,7 +1,9 @@
 // Public UI interactions: right-side slide-in drawer, handle copy, native <dialog> modals/lightbox, SW registration.
 import { getClientMessages } from "../../i18n/client.js";
+import { initPostFormLoadingSpinners } from "./button-loading.js";
 
 const cm = getClientMessages();
+initPostFormLoadingSpinners();
 
 const drawer = document.getElementById("solilu-drawer");
 const backdrop = document.getElementById("solilu-drawer-backdrop");
