@@ -1,13 +1,13 @@
-const CACHE_VERSION = "solilu-v35";
+const CACHE_VERSION = "solilu-v36";
 const APP_SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const PAGES_CACHE = `${CACHE_VERSION}-pages`;
 
 const APP_SHELL_URLS = [
-  "/styles.css?v=35",
-  "/assets/public-client.js?v=35",
-  "/icons/solilu-mark.svg?v=35",
-  "/icons/icon-192.png?v=35",
-  "/icons/icon-512.png?v=35",
+  "/styles.css?v=36",
+  "/assets/public-client.js?v=36",
+  "/icons/solilu-mark.svg?v=36",
+  "/icons/icon-192.png?v=36",
+  "/icons/icon-512.png?v=36",
 ];
 
 // Paths and Accept headers that MUST NEVER be cached by the Service Worker (per SPEC.md)
@@ -19,6 +19,7 @@ const EXCLUDED_PATH_PREFIXES = [
   "/users/",
   "/inbox",
   "/media/",
+  "/follow/",
 ];
 
 function isActivityPubRequest(request) {

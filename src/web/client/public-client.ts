@@ -1,6 +1,6 @@
 // Public UI interactions: right-side slide-in drawer, handle copy, native <dialog> modals/lightbox, SW registration.
 import { getClientMessages } from "../../i18n/client.js";
-import { initPostFormLoadingSpinners } from "./button-loading.js";
+import { initPostFormLoadingSpinners, setButtonLoading } from "./button-loading.js";
 
 const cm = getClientMessages();
 initPostFormLoadingSpinners();
@@ -193,6 +193,99 @@ if (lightboxDialog) {
     if (img) {
       img.removeAttribute("src");
       img.alt = "";
+    }
+  });
+}
+
+// Remote Follow modal form: resolve remote subscribe URL via JSON API with inline errors
+const followDialog = document.getElementById("solilu-follow-modal") as HTMLDialogElement | null;
+const remoteFollowForm = followDialog?.querySelector<HTMLFormElement>("[data-remote-follow-form]");
+if (followDialog && remoteFollowForm) {
+  const accountInput = remoteFollowForm.querySelector<HTMLInputElement>('input[name="account"]');
+  const errorEl = remoteFollowForm.querySelector<HTMLElement>("[data-remote-follow-error]");
+  const submitBtn = remoteFollowForm.querySelector<HTMLButtonElement>('button[type="submit"]');
+  let isResolvingRemoteFollow = false;
+
+  const showRemoteFollowError = (msg: string) => {
+    if (!errorEl) return;
+    errorEl.textContent = msg;
+    errorEl.classList.remove("hidden");
+  };
+
+  const clearRemoteFollowError = () => {
+    if (!errorEl) return;
+    errorEl.textContent = "";
+    errorEl.classList.add("hidden");
+  };
+
+  followDialog.addEventListener("close", () => {
+    clearRemoteFollowError();
+    if (submitBtn) setButtonLoading(submitBtn, false);
+    isResolvingRemoteFollow = false;
+  });
+
+  window.addEventListener("pageshow", () => {
+    isResolvingRemoteFollow = false;
+  });
+
+  remoteFollowForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (isResolvingRemoteFollow) return;
+    clearRemoteFollowError();
+
+    const account = accountInput?.value.trim() ?? "";
+    if (!account) {
+      accountInput?.focus();
+      return;
+    }
+
+    if (!navigator.onLine) {
+      showRemoteFollowError(cm.remoteFollowOffline);
+      return;
+    }
+
+    isResolvingRemoteFollow = true;
+    if (submitBtn) setButtonLoading(submitBtn, true, { disableButton: true });
+
+    try {
+      const res = await fetch("/follow/remote", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ account }),
+      });
+
+      if (res.status === 429) {
+        showRemoteFollowError(cm.remoteFollowRateLimited);
+        if (submitBtn) setButtonLoading(submitBtn, false);
+        isResolvingRemoteFollow = false;
+        return;
+      }
+
+      const data = (await res.json().catch(() => ({}))) as {
+        redirectUrl?: unknown;
+        error?: unknown;
+      };
+      if (
+        res.ok &&
+        typeof data.redirectUrl === "string" &&
+        data.redirectUrl.startsWith("https://")
+      ) {
+        window.location.assign(data.redirectUrl);
+        return;
+      }
+
+      showRemoteFollowError(
+        typeof data.error === "string" && data.error ? data.error : cm.remoteFollowErrorGeneric,
+      );
+      if (submitBtn) setButtonLoading(submitBtn, false);
+      isResolvingRemoteFollow = false;
+    } catch {
+      showRemoteFollowError(cm.remoteFollowErrorGeneric);
+      if (submitBtn) setButtonLoading(submitBtn, false);
+      isResolvingRemoteFollow = false;
     }
   });
 }
