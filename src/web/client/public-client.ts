@@ -54,6 +54,34 @@ document.addEventListener("click", (event) => {
 
 const copyBtnStates = new WeakMap<HTMLElement, { origHtml: string; timer?: number }>();
 
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // fall through to textarea fallback
+    }
+  }
+  try {
+    const textarea = document.createElement("textarea");
+    textarea.value = text;
+    textarea.setAttribute("readonly", "");
+    textarea.style.position = "fixed";
+    textarea.style.top = "0";
+    textarea.style.left = "0";
+    textarea.style.opacity = "0";
+    textarea.style.pointerEvents = "none";
+    document.body.appendChild(textarea);
+    textarea.select();
+    const ok = document.execCommand("copy");
+    textarea.remove();
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 document.addEventListener("click", async (event) => {
   const target = event.target as HTMLElement | null;
   if (!target) return;
@@ -61,26 +89,62 @@ document.addEventListener("click", async (event) => {
   const copyBtn = target.closest<HTMLElement>("[data-copy-handle]");
   if (copyBtn) {
     const handle = copyBtn.dataset.copyHandle;
-    if (handle && navigator.clipboard) {
-      try {
-        await navigator.clipboard.writeText(handle);
-        let state = copyBtnStates.get(copyBtn);
-        if (!state) {
-          state = { origHtml: copyBtn.innerHTML };
-          copyBtnStates.set(copyBtn, state);
-        }
-        if (state.timer !== undefined) {
-          window.clearTimeout(state.timer);
-        }
-        copyBtn.innerHTML =
-          '<svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="m5 13 4 4L19 7"/></svg>';
-        state.timer = window.setTimeout(() => {
-          copyBtn.innerHTML = state.origHtml;
-          state.timer = undefined;
-        }, 1500);
-      } catch {
-        // fallback ignored
+    if (handle && (await copyTextToClipboard(handle))) {
+      let state = copyBtnStates.get(copyBtn);
+      if (!state) {
+        state = { origHtml: copyBtn.innerHTML };
+        copyBtnStates.set(copyBtn, state);
       }
+      if (state.timer !== undefined) {
+        window.clearTimeout(state.timer);
+      }
+      copyBtn.innerHTML =
+        '<svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="m5 13 4 4L19 7"/></svg>';
+      state.timer = window.setTimeout(() => {
+        copyBtn.innerHTML = state.origHtml;
+        state.timer = undefined;
+      }, 1500);
+    }
+    return;
+  }
+
+  const copyUrlBtn = target.closest<HTMLElement>("[data-copy-url]");
+  if (copyUrlBtn) {
+    const url = copyUrlBtn.dataset.copyUrl;
+    if (url && (await copyTextToClipboard(url))) {
+      let state = copyBtnStates.get(copyUrlBtn);
+      if (!state) {
+        state = { origHtml: copyUrlBtn.innerHTML };
+        copyBtnStates.set(copyUrlBtn, state);
+      }
+      if (state.timer !== undefined) {
+        window.clearTimeout(state.timer);
+      }
+      copyUrlBtn.textContent = "";
+      const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      icon.setAttribute("class", "h-3.5 w-3.5 shrink-0 text-green-700");
+      icon.setAttribute("viewBox", "0 0 24 24");
+      icon.setAttribute("fill", "none");
+      icon.setAttribute("stroke", "currentColor");
+      icon.setAttribute("stroke-width", "2.5");
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute("stroke-linecap", "round");
+      path.setAttribute("stroke-linejoin", "round");
+      path.setAttribute("d", "m5 13 4 4L19 7");
+      icon.appendChild(path);
+      const label = document.createElement("span");
+      label.className = "text-green-700";
+      label.textContent = cm.copied;
+      copyUrlBtn.append(icon, label);
+
+      const menu = copyUrlBtn.closest<HTMLDetailsElement>("details[data-post-menu]");
+      state.timer = window.setTimeout(() => {
+        if (menu) {
+          menu.open = false;
+        }
+        copyUrlBtn.innerHTML = state.origHtml;
+        state.timer = undefined;
+      }, 700);
     }
     return;
   }

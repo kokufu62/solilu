@@ -484,6 +484,11 @@ describe("ActivityPub protocol, guardrails, GUI, PWA, and feeds", () => {
     expect(html).not.toContain("solilu-lightbox-alt");
     expect(html).not.toContain('data-close-dialog="solilu-lightbox"');
     expect(html).toContain('id="solilu-lightbox"');
+    // Post menu exposes Copy URL to all visitors while keeping Edit/Delete admin-only
+    expect(html).toContain("data-post-menu");
+    expect(html).toContain(`data-copy-url="https://solilu.example/posts/${post.id}"`);
+    expect(html).not.toContain(`/admin/posts/${post.id}/edit`);
+    expect(html).not.toContain(`/admin/posts/${post.id}/delete`);
   });
 
   it("supports keyword search, date-range filtering (including start-date-only), and asc/desc sorting", async () => {
