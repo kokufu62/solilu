@@ -171,13 +171,15 @@ export function ProfileCard({
             </p>
           )}
 
-          <button
-            type="button"
-            data-open-dialog="solilu-follow-modal"
-            class="w-full rounded-xl bg-green-500 px-3 py-1.5 text-[11.5px] font-semibold text-white shadow-xs transition hover:bg-green-600"
-          >
-            {t.follow}
-          </button>
+          {actorRow.followPolicy !== "closed" && (
+            <button
+              type="button"
+              data-open-dialog="solilu-follow-modal"
+              class="w-full rounded-xl bg-green-500 px-3 py-1.5 text-[11.5px] font-semibold text-white shadow-xs transition hover:bg-green-600"
+            >
+              {t.follow}
+            </button>
+          )}
         </div>
       </div>
     </section>
