@@ -482,6 +482,8 @@ describe("ActivityPub protocol, guardrails, GUI, PWA, and feeds", () => {
     expect(html).toContain('alt="First photo"');
     expect(html).not.toContain(">ALT<");
     expect(html).not.toContain("solilu-lightbox-alt");
+    expect(html).not.toContain('data-close-dialog="solilu-lightbox"');
+    expect(html).toContain('id="solilu-lightbox"');
   });
 
   it("supports keyword search, date-range filtering (including start-date-only), and asc/desc sorting", async () => {
