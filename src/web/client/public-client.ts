@@ -116,9 +116,14 @@ document.addEventListener("click", async (event) => {
   }
 });
 
-// Clear lightbox image src on close to avoid dangling requests
+// Clear lightbox image src on close and close whenever clicking anywhere outside the image
 const lightboxDialog = document.getElementById("solilu-lightbox") as HTMLDialogElement | null;
 if (lightboxDialog) {
+  lightboxDialog.addEventListener("click", (event) => {
+    if (event.target === lightboxDialog) {
+      lightboxDialog.close();
+    }
+  });
   lightboxDialog.addEventListener("close", () => {
     const img = document.getElementById("solilu-lightbox-img") as HTMLImageElement | null;
     if (img) {
