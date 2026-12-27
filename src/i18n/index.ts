@@ -96,7 +96,7 @@ const DEFAULT_ABOUT_MD_JA = `## このサイトについて
 const DEFAULT_PRIVACY_MD_JA = `## プライバシーポリシー
 
 ### 1. 取得する情報と利用目的
-* **フォロワー情報（Actor URI・Inbox URL 等）**：投稿を連合先サーバーへプッシュ配信する目的およびフォロワー限定投稿のアクセス検証のみに保持し、外部へ公開しません。\`Undo(Follow)\` または \`Delete(Actor)\` を受信した場合、あるいはドメインブロックを行った場合は速やかにデータベースから削除します。
+* **フォロワー情報（Actor URI・Inbox URL 等）**：投稿を連合先サーバーへプッシュ配信する目的、フォロワー限定投稿のアクセス検証、およびフォローの承認・拒否・解除・ブロック管理の目的のみに保持し、外部へ公開しません。フォローの拒否・解除を行った場合、\`Undo(Follow)\` または \`Delete(Actor)\` を受信した場合、あるいはドメイン・アカウントブロックを行った場合は速やかにデータベースから削除します（ブロック判定用の最小限の識別子を除く）。
 * **アクセスログ**：障害対応・不正アクセス防御のために、サーバーまたはホスティング基盤側で IP アドレス等を一時的に記録する場合がありますが、短期ローテーションにより自動削除されます。
 * **Cookie・ブラウザキャッシュ・外部解析**：広告 SDK・外部トラッキングタグ・追跡用 Cookie は使用していません（Cookie は運営者のログインセッション管理のみに使用します）。また、PWA 対応のため公開ページや静的ファイルがお使いのブラウザの Service Worker に一時キャッシュされる場合があります。
 
@@ -122,7 +122,7 @@ This site is a single-author ActivityPub microblog powered by **solilu**.
 const DEFAULT_PRIVACY_MD_EN = `## Privacy Policy
 
 ### 1. Information Collected & Purpose
-* **Follower Information (Actor URI, Inbox URL, etc.)**: Retained solely to deliver posts to remote servers via ActivityPub and to verify access to followers-only posts; never exposed publicly. Records are promptly deleted from the database upon receiving \`Undo(Follow)\` or \`Delete(Actor)\`, or when a domain is blocked.
+* **Follower Information (Actor URI, Inbox URL, etc.)**: Retained solely to deliver posts to remote servers via ActivityPub, verify access to followers-only posts, and manage follow approval, rejection, removal, and blocks; never exposed publicly. Records are promptly deleted from the database upon follow rejection or removal, receiving \`Undo(Follow)\` or \`Delete(Actor)\`, or when a domain or account is blocked (excluding minimal identifiers retained to enforce blocks).
 * **Access Logs**: IP addresses and request metadata may be temporarily logged by the server or hosting infrastructure for troubleshooting and abuse prevention, and are automatically rotated and deleted after a short retention period.
 * **Cookies, Browser Cache & Third-Party Analytics**: This site does not use advertising SDKs, external tracking scripts, or tracking cookies (cookies are used strictly for the operator's login session). For PWA support, public pages and static assets may be cached locally in your browser by the Service Worker.
 
@@ -204,6 +204,7 @@ export interface Messages {
   remoteFollowErrorNotFound: string;
   remoteFollowErrorNetwork: string;
   remoteFollowErrorUnavailable: string;
+  remoteFollowErrorClosed: string;
 
   // Posts & Timeline
   setupIncompletePre: string;
@@ -269,6 +270,23 @@ export interface Messages {
   followersHeading: string;
   followersActive: string;
   followersDead: string;
+  followersPending: string;
+  followPolicyLabel: string;
+  followPolicyAuto: string;
+  followPolicyManual: string;
+  followPolicyClosed: string;
+  followRequestsHeading: string;
+  followRequestsEmpty: string;
+  approve: string;
+  reject: string;
+  block: string;
+  followersListToggle: (n: number) => string;
+  followersListEmpty: string;
+  removeFollower: string;
+  confirmRemoveFollower: string;
+  confirmBlockActor: string;
+  actorBlockHeading: string;
+  actorBlockPlaceholder: string;
   profileHeading: string;
   displayName: string;
   bio: string;
@@ -317,6 +335,15 @@ export interface Messages {
   flashDomainBlocked: (domain: string) => string;
   flashDomainUnblocked: (domain: string) => string;
   flashInvalidDomain: string;
+  flashFollowPolicyUpdated: string;
+  flashFollowRequestApproved: string;
+  flashFollowRequestRejected: string;
+  flashFollowRequestNotFound: string;
+  flashFollowerRemoved: string;
+  flashFollowerNotFound: string;
+  flashActorBlocked: string;
+  flashActorUnblocked: string;
+  flashInvalidActorBlock: string;
   flashInvalidEmail: string;
   flashInvalidImage: string;
   flashInvalidMedia: string;
@@ -375,6 +402,7 @@ const JA_MESSAGES: Messages = {
   remoteFollowErrorNotFound: "指定されたサーバーでリモートフォロー先が見つかりませんでした。下のハンドルをコピーして検索してください",
   remoteFollowErrorNetwork: "指定されたサーバーへ接続できませんでした。ドメイン名を確認するか、下のハンドルをコピーしてください",
   remoteFollowErrorUnavailable: "現在このアカウントはフォローできません",
+  remoteFollowErrorClosed: "現在、新規フォローの受付を停止しています",
 
   setupIncompletePre: "初期セットアップが未完了です。CLI で ",
   setupIncompletePost: " を実行してください。",
@@ -436,6 +464,23 @@ const JA_MESSAGES: Messages = {
   followersHeading: "フォロワー",
   followersActive: "アクティブ",
   followersDead: "停止",
+  followersPending: "承認待ち",
+  followPolicyLabel: "フォロー受付",
+  followPolicyAuto: "自動承認（誰でもフォロー可能）",
+  followPolicyManual: "承認制（リクエストを手動承認）",
+  followPolicyClosed: "受付停止（新規フォローを自動拒否）",
+  followRequestsHeading: "フォローリクエスト",
+  followRequestsEmpty: "承認待ちのリクエストはありません",
+  approve: "承認",
+  reject: "拒否",
+  block: "ブロック",
+  followersListToggle: (n) => `フォロワー一覧を表示（${n}）`,
+  followersListEmpty: "フォロワーはまだいません",
+  removeFollower: "解除",
+  confirmRemoveFollower: "このフォロワーを解除しますか？（相手側にも解除通知が送られます）",
+  confirmBlockActor: "このアカウントをブロックしますか？（フォロー中の場合は解除されます）",
+  actorBlockHeading: "アカウントブロック",
+  actorBlockPlaceholder: "@user@example.com または Actor URL",
   profileHeading: "プロフィール",
   displayName: "表示名",
   bio: "自己紹介",
@@ -492,6 +537,15 @@ const JA_MESSAGES: Messages = {
   flashDomainBlocked: (domain) => `ドメイン ${domain} をブロックしました`,
   flashDomainUnblocked: (domain) => `ドメイン ${domain} のブロックを解除しました`,
   flashInvalidDomain: "有効なドメイン名を入力してください",
+  flashFollowPolicyUpdated: "フォロー受付設定を更新しました",
+  flashFollowRequestApproved: "フォローリクエストを承認しました",
+  flashFollowRequestRejected: "フォローリクエストを拒否しました",
+  flashFollowRequestNotFound: "対象のフォローリクエストが見つかりませんでした",
+  flashFollowerRemoved: "フォロワーを解除しました",
+  flashFollowerNotFound: "対象のフォロワーが見つかりませんでした",
+  flashActorBlocked: "アカウントをブロックしました",
+  flashActorUnblocked: "アカウントのブロックを解除しました",
+  flashInvalidActorBlock: "有効なアカウント（@user@domain）または Actor URL を入力してください",
   flashInvalidEmail: "有効なメールアドレスを入力してください",
   flashInvalidImage: "対応していない画像形式、またはサイズ上限（10MB）を超えています",
   flashInvalidMedia: "対応していないファイル形式、またはサイズ上限（画像 10MB / 動画 100MB）を超えています",
@@ -550,6 +604,7 @@ const EN_MESSAGES: Messages = {
   remoteFollowErrorNotFound: "Could not find a remote follow endpoint on that server. Copy the handle below and search instead",
   remoteFollowErrorNetwork: "Could not reach the specified server. Check the domain or copy the handle below",
   remoteFollowErrorUnavailable: "This account is currently unavailable to follow",
+  remoteFollowErrorClosed: "New followers are currently not accepted",
 
   setupIncompletePre: "Initial setup is not complete. Run ",
   setupIncompletePost: " via the CLI.",
@@ -611,6 +666,23 @@ const EN_MESSAGES: Messages = {
   followersHeading: "Followers",
   followersActive: "Active",
   followersDead: "Inactive",
+  followersPending: "Pending",
+  followPolicyLabel: "Follow policy",
+  followPolicyAuto: "Auto-approve (anyone can follow)",
+  followPolicyManual: "Manual approval (approve requests)",
+  followPolicyClosed: "Closed (auto-reject new followers)",
+  followRequestsHeading: "Follow Requests",
+  followRequestsEmpty: "No pending follow requests",
+  approve: "Approve",
+  reject: "Reject",
+  block: "Block",
+  followersListToggle: (n) => `Show followers (${n})`,
+  followersListEmpty: "No followers yet",
+  removeFollower: "Remove",
+  confirmRemoveFollower: "Remove this follower? A Reject notification will be sent to their server.",
+  confirmBlockActor: "Block this account? Any existing follow or request will be rejected.",
+  actorBlockHeading: "Account Blocks",
+  actorBlockPlaceholder: "@user@example.com or Actor URL",
   profileHeading: "Profile",
   displayName: "Display name",
   bio: "Bio",
@@ -667,6 +739,15 @@ const EN_MESSAGES: Messages = {
   flashDomainBlocked: (domain) => `Blocked domain ${domain}`,
   flashDomainUnblocked: (domain) => `Unblocked domain ${domain}`,
   flashInvalidDomain: "Please enter a valid domain name",
+  flashFollowPolicyUpdated: "Follow policy updated",
+  flashFollowRequestApproved: "Follow request approved",
+  flashFollowRequestRejected: "Follow request rejected",
+  flashFollowRequestNotFound: "Follow request not found",
+  flashFollowerRemoved: "Follower removed",
+  flashFollowerNotFound: "Follower not found",
+  flashActorBlocked: "Account blocked",
+  flashActorUnblocked: "Account unblocked",
+  flashInvalidActorBlock: "Please enter a valid account (@user@domain) or Actor URL",
   flashInvalidEmail: "Please enter a valid email address",
   flashInvalidImage: "Unsupported image format or file exceeds 10 MB limit",
   flashInvalidMedia: "Unsupported media format or file exceeds size limit (10 MB image / 100 MB video)",

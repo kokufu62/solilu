@@ -543,3 +543,138 @@ export async function resolveRemoteSubscribeUrl(
       : "Remote follow endpoint was not found on the specified server",
   };
 }
+
+export type ResolveActorUriResult =
+  | { ok: true; actorUri: string; domain: string }
+  | { ok: false; code: "invalid_input" | "self_domain" | "not_found" | "ssrf_blocked" };
+
+function findSelfActorHrefInJrd(data: unknown): string | null {
+  if (!data || typeof data !== "object") return null;
+  const links = (data as { links?: unknown }).links;
+  if (!Array.isArray(links)) return null;
+  for (const item of links as JrdLink[]) {
+    if (!item || typeof item !== "object" || item.rel !== "self" || typeof item.href !== "string") {
+      continue;
+    }
+    const type = typeof (item as { type?: unknown }).type === "string"
+      ? ((item as { type: string }).type).toLowerCase()
+      : "";
+    if (
+      type.includes("application/activity+json") ||
+      type.includes("application/ld+json")
+    ) {
+      return item.href;
+    }
+  }
+  return null;
+}
+
+/**
+ * Resolves an operator-supplied Actor URI (`https://host/users/...`) or Fediverse handle
+ * (`@user@domain`, `user@domain`, `https://domain/@user`) to a normalized Actor URI for account blocking.
+ */
+export async function resolveActorUriForBlock(params: {
+  rawInput: string;
+  localHost: string;
+  allowPrivateAddress?: boolean;
+  safeFetch?: typeof fetch;
+  validateUrl?: (url: string) => Promise<unknown>;
+  userAgent?: string;
+}): Promise<ResolveActorUriResult> {
+  const trimmed = params.rawInput.trim();
+  if (!trimmed || trimmed.length > 512) {
+    return { ok: false, code: "invalid_input" };
+  }
+
+  const localHost = params.localHost.toLowerCase();
+  const validateUrlImpl =
+    params.validateUrl ??
+    ((url: string) =>
+      validateRemoteUrl(url, { allowPrivateAddress: Boolean(params.allowPrivateAddress) }));
+
+  // Direct Actor URI (non-root HTTPS URL that is not a /@handle profile shortcut)
+  if (/^https?:\/\//i.test(trimmed)) {
+    let url: URL;
+    try {
+      url = new URL(trimmed);
+    } catch {
+      return { ok: false, code: "invalid_input" };
+    }
+    if (!params.allowPrivateAddress && url.protocol !== "https:") {
+      return { ok: false, code: "invalid_input" };
+    }
+    if (url.username || url.password) {
+      return { ok: false, code: "invalid_input" };
+    }
+    const host = url.hostname.toLowerCase();
+    if (host === localHost) {
+      return { ok: false, code: "self_domain" };
+    }
+
+    const isProfileShortcut = /^\/@([a-zA-Z0-9._-]{1,100})\/?$/.test(url.pathname);
+    if (!isProfileShortcut && url.pathname !== "/" && url.pathname.length > 1) {
+      try {
+        await validateUrlImpl(url.href);
+      } catch (err) {
+        if (err instanceof SsrfBlockedError) {
+          return { ok: false, code: "ssrf_blocked" };
+        }
+        return { ok: false, code: "invalid_input" };
+      }
+      url.hash = "";
+      return { ok: true, actorUri: url.href, domain: host };
+    }
+  }
+
+  // Handle (`@user@domain`, `user@domain`) or `/@user` shortcut -> resolve via WebFinger
+  const parsed = parseRemoteFollowInput(trimmed);
+  if (!parsed?.acct) {
+    return { ok: false, code: "invalid_input" };
+  }
+  if (parsed.domain === localHost) {
+    return { ok: false, code: "self_domain" };
+  }
+
+  const fetchImpl = params.safeFetch ?? createRemoteFollowSafeFetch();
+  const userAgent = params.userAgent ?? APP_USER_AGENT_SOFTWARE;
+  const wfUrl = `https://${parsed.domain}/.well-known/webfinger?resource=${encodeURIComponent(`acct:${parsed.acct}`)}`;
+
+  try {
+    const res = await fetchImpl(wfUrl, {
+      headers: {
+        Accept: "application/jrd+json, application/json",
+        "User-Agent": userAgent,
+      },
+    });
+    if (!res.ok) {
+      return { ok: false, code: "not_found" };
+    }
+    const jrd: unknown = await res.json();
+    const selfHref = findSelfActorHrefInJrd(jrd);
+    if (!selfHref) {
+      return { ok: false, code: "not_found" };
+    }
+    const actorUrl = new URL(selfHref);
+    if (!params.allowPrivateAddress && actorUrl.protocol !== "https:") {
+      return { ok: false, code: "invalid_input" };
+    }
+    if (actorUrl.username || actorUrl.password) {
+      return { ok: false, code: "invalid_input" };
+    }
+    const resolvedHost = actorUrl.hostname.toLowerCase();
+    if (resolvedHost === localHost) {
+      return { ok: false, code: "self_domain" };
+    }
+    if (!isHostWithinAllowed(resolvedHost, new Set([parsed.domain]))) {
+      return { ok: false, code: "invalid_input" };
+    }
+    await validateUrlImpl(actorUrl.href);
+    actorUrl.hash = "";
+    return { ok: true, actorUri: actorUrl.href, domain: resolvedHost };
+  } catch (err) {
+    if (err instanceof SsrfBlockedError) {
+      return { ok: false, code: "ssrf_blocked" };
+    }
+    return { ok: false, code: "not_found" };
+  }
+}

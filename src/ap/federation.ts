@@ -22,6 +22,7 @@ import {
   Note,
   Person,
   PUBLIC_COLLECTION,
+  Reject,
   Tombstone,
   Undo,
   Update,
@@ -31,7 +32,15 @@ import { Temporal } from "temporal-polyfill";
 import { uuidv7 } from "uuidv7";
 import type { AppConfig } from "../config.js";
 import type { DatabaseContext } from "../db/index.js";
-import { actor, actorKeys, blockedDomains, followers, posts } from "../db/schema.js";
+import {
+  actor,
+  actorKeys,
+  blockedActors,
+  blockedDomains,
+  followers,
+  followRequests,
+  posts,
+} from "../db/schema.js";
 import { createCloudTasksQueueFromConfig } from "../queue/cloud-tasks.js";
 import { APP_USER_AGENT_SOFTWARE, APP_VERSION } from "../version.js";
 import {
@@ -86,7 +95,11 @@ function wrapHttpsOnlyLoader(inner: DocumentLoader, allowHttp: boolean): Documen
 export function createAppFederation(
   dbCtx: DatabaseContext,
   config: AppConfig,
-  options: { queue?: MessageQueue; autoProcessLocalQueue?: boolean } = {},
+  options: {
+    queue?: MessageQueue;
+    autoProcessLocalQueue?: boolean;
+    documentLoader?: DocumentLoader;
+  } = {},
 ): CreatedFederation {
   let localQueue: LocalDevMessageQueue | undefined;
   let queue: MessageQueue;
@@ -122,6 +135,7 @@ export function createAppFederation(
       maxDelay: Temporal.Duration.from({ hours: 12 }),
     }),
     documentLoaderFactory: (opts) =>
+      options.documentLoader ??
       wrapHttpsOnlyLoader(
         getDocumentLoader({
           ...opts,
@@ -131,6 +145,7 @@ export function createAppFederation(
         config.ALLOW_PRIVATE_ADDRESS,
       ),
     authenticatedDocumentLoaderFactory: (identity) =>
+      options.documentLoader ??
       wrapHttpsOnlyLoader(
         getAuthenticatedDocumentLoader(identity, {
           allowPrivateAddress: config.ALLOW_PRIVATE_ADDRESS,
@@ -231,6 +246,7 @@ export function createAppFederation(
         // while exposing both RSA and Ed25519 keys via assertionMethods (Multikey / FEP-8b32 / RFC 9421).
         publicKey: keys[0]?.cryptographicKey,
         assertionMethods: keys.map((k) => k.multikey),
+        manuallyApprovesFollowers: actorRow.followPolicy !== "auto",
         discoverable: actorRow.discoverable,
         indexable: actorRow.indexable,
         icon: actorRow.avatarUrl
@@ -501,31 +517,94 @@ export function createAppFederation(
           ? rawSharedInbox.href
           : null;
 
-      await dbCtx.db
-        .insert(followers)
-        .values({
-          actorUri,
-          inboxUri,
-          sharedInboxUri,
-          domain,
-          followedAt: new Date(),
-          consecutiveFailures: 0,
-          firstFailureAt: null,
-          lastFailureAt: null,
-          isDead: false,
-        })
-        .onConflictDoUpdate({
-          target: followers.actorUri,
-          set: {
+      // Account-level block: send Reject(Follow) and never persist
+      const [blockedActor] = await dbCtx.db
+        .select({ actorUri: blockedActors.actorUri })
+        .from(blockedActors)
+        .where(eq(blockedActors.actorUri, actorUri))
+        .limit(1);
+      if (blockedActor) {
+        const reject = new Reject({
+          id: new URL(`${expectedActorUri}#reject-${uuidv7()}`),
+          actor: ctx.getActorUri(actorRow.username),
+          to: followerActor.id,
+          object: follow,
+        });
+        await ctx.sendActivity({ identifier: actorRow.username }, followerActor, reject);
+        return;
+      }
+
+      const [existingFollower] = await dbCtx.db
+        .select({ actorUri: followers.actorUri })
+        .from(followers)
+        .where(eq(followers.actorUri, actorUri))
+        .limit(1);
+
+      // Closed policy: auto-reject any new follow requests (existing followers can still re-sync)
+      if (actorRow.followPolicy === "closed" && !existingFollower) {
+        const reject = new Reject({
+          id: new URL(`${expectedActorUri}#reject-${uuidv7()}`),
+          actor: ctx.getActorUri(actorRow.username),
+          to: followerActor.id,
+          object: follow,
+        });
+        await ctx.sendActivity({ identifier: actorRow.username }, followerActor, reject);
+        return;
+      }
+
+      // Manual approval policy: store minimal pending request and wait for operator decision
+      if (actorRow.followPolicy === "manual" && !existingFollower) {
+        await dbCtx.db
+          .insert(followRequests)
+          .values({
+            actorUri,
             inboxUri,
             sharedInboxUri,
             domain,
+            followActivityId: follow.id?.href ?? null,
+            requestedAt: new Date(),
+          })
+          .onConflictDoUpdate({
+            target: followRequests.actorUri,
+            set: {
+              inboxUri,
+              sharedInboxUri,
+              domain,
+              followActivityId: follow.id?.href ?? null,
+              requestedAt: new Date(),
+            },
+          });
+        return;
+      }
+
+      await dbCtx.db.transaction(async (tx) => {
+        await tx.delete(followRequests).where(eq(followRequests.actorUri, actorUri));
+        await tx
+          .insert(followers)
+          .values({
+            actorUri,
+            inboxUri,
+            sharedInboxUri,
+            domain,
+            followedAt: new Date(),
             consecutiveFailures: 0,
             firstFailureAt: null,
             lastFailureAt: null,
             isDead: false,
-          },
-        });
+          })
+          .onConflictDoUpdate({
+            target: followers.actorUri,
+            set: {
+              inboxUri,
+              sharedInboxUri,
+              domain,
+              consecutiveFailures: 0,
+              firstFailureAt: null,
+              lastFailureAt: null,
+              isDead: false,
+            },
+          });
+      });
 
       const accept = new Accept({
         id: new URL(`${expectedActorUri}#accept-${uuidv7()}`),
@@ -559,7 +638,10 @@ export function createAppFederation(
         return;
       }
 
-      await dbCtx.db.delete(followers).where(eq(followers.actorUri, undo.actorId.href));
+      await dbCtx.db.transaction(async (tx) => {
+        await tx.delete(followers).where(eq(followers.actorUri, undo.actorId!.href));
+        await tx.delete(followRequests).where(eq(followRequests.actorUri, undo.actorId!.href));
+      });
     })
     .on(Delete, async (_ctx, del) => {
       if (!del.actorId || !del.objectId) return;
@@ -572,8 +654,11 @@ export function createAppFederation(
         return;
       }
 
-      // Immediately purge follower when their Actor is deleted
-      await dbCtx.db.delete(followers).where(eq(followers.actorUri, del.objectId.href));
+      // Immediately purge follower and any pending follow request when their Actor is deleted
+      await dbCtx.db.transaction(async (tx) => {
+        await tx.delete(followers).where(eq(followers.actorUri, del.objectId!.href));
+        await tx.delete(followRequests).where(eq(followRequests.actorUri, del.objectId!.href));
+      });
     })
     // STRICT SPEC.md GUARDRAILS:
     // External Create(Note) (replies/DMs), Update, Like, EmojiReact (_misskey_reaction), Announce:
@@ -623,6 +708,7 @@ export async function federateActorProfileUpdate(
     followers: followersUri,
     publicKey: keys[0]?.cryptographicKey,
     assertionMethods: keys.map((k) => k.multikey),
+    manuallyApprovesFollowers: actorRow.followPolicy !== "auto",
     discoverable: actorRow.discoverable,
     indexable: actorRow.indexable,
     icon: actorRow.avatarUrl
@@ -646,4 +732,210 @@ export async function federateActorProfileUpdate(
   await ctx.sendActivity({ identifier: actorRow.username }, recipients, activity, {
     preferSharedInbox: true,
   });
+}
+
+async function sendFollowResponseActivity(
+  dbCtx: DatabaseContext,
+  config: AppConfig,
+  federation: AppFederation,
+  kind: "accept" | "reject",
+  target: {
+    actorUri: string;
+    inboxUri: string;
+    sharedInboxUri?: string | null;
+    followActivityId?: string | null;
+  },
+): Promise<void> {
+  const [actorRow] = await dbCtx.db.select().from(actor).limit(1);
+  if (!actorRow || actorRow.state !== "active") return;
+
+  let targetActorId: URL;
+  let targetInboxId: URL;
+  let targetSharedInbox: URL | null = null;
+  try {
+    targetActorId = new URL(target.actorUri);
+    targetInboxId = new URL(target.inboxUri);
+    if (target.sharedInboxUri) {
+      targetSharedInbox = new URL(target.sharedInboxUri);
+    }
+  } catch {
+    return;
+  }
+
+  let followId: URL | undefined;
+  if (target.followActivityId) {
+    try {
+      followId = new URL(target.followActivityId);
+    } catch {
+      followId = undefined;
+    }
+  }
+
+  const ctx = federation.createContext(new URL(config.APP_ORIGIN), {
+    dbCtx,
+    config,
+  });
+  const localActorUri = ctx.getActorUri(actorRow.username);
+
+  const followObj = new Follow({
+    ...(followId ? { id: followId } : {}),
+    actor: targetActorId,
+    object: localActorUri,
+  });
+
+  const activity =
+    kind === "accept"
+      ? new Accept({
+          id: new URL(`${localActorUri.href}#accept-${uuidv7()}`),
+          actor: localActorUri,
+          to: targetActorId,
+          object: followObj,
+        })
+      : new Reject({
+          id: new URL(`${localActorUri.href}#reject-${uuidv7()}`),
+          actor: localActorUri,
+          to: targetActorId,
+          object: followObj,
+        });
+
+  const recipient = {
+    id: targetActorId,
+    inboxId: targetInboxId,
+    endpoints: targetSharedInbox ? { sharedInbox: targetSharedInbox } : null,
+  };
+
+  await ctx.sendActivity({ identifier: actorRow.username }, recipient, activity);
+}
+
+/**
+ * Approves a pending follow request: moves it to `followers` and sends Accept(Follow).
+ */
+export async function approveFollowRequest(
+  dbCtx: DatabaseContext,
+  config: AppConfig,
+  federation: AppFederation,
+  targetActorUri: string,
+): Promise<boolean> {
+  const approved = await dbCtx.db.transaction(async (tx) => {
+    const [req] = await tx
+      .delete(followRequests)
+      .where(eq(followRequests.actorUri, targetActorUri))
+      .returning();
+    if (!req) return null;
+
+    await tx
+      .insert(followers)
+      .values({
+        actorUri: req.actorUri,
+        inboxUri: req.inboxUri,
+        sharedInboxUri: req.sharedInboxUri,
+        domain: req.domain,
+        followedAt: new Date(),
+        consecutiveFailures: 0,
+        firstFailureAt: null,
+        lastFailureAt: null,
+        isDead: false,
+      })
+      .onConflictDoUpdate({
+        target: followers.actorUri,
+        set: {
+          inboxUri: req.inboxUri,
+          sharedInboxUri: req.sharedInboxUri,
+          domain: req.domain,
+          consecutiveFailures: 0,
+          firstFailureAt: null,
+          lastFailureAt: null,
+          isDead: false,
+        },
+      });
+    return req;
+  });
+
+  if (!approved) return false;
+  await sendFollowResponseActivity(dbCtx, config, federation, "accept", approved);
+  return true;
+}
+
+/**
+ * Rejects a pending follow request: deletes it from `follow_requests` and sends Reject(Follow).
+ */
+export async function rejectFollowRequest(
+  dbCtx: DatabaseContext,
+  config: AppConfig,
+  federation: AppFederation,
+  targetActorUri: string,
+): Promise<boolean> {
+  const [req] = await dbCtx.db
+    .delete(followRequests)
+    .where(eq(followRequests.actorUri, targetActorUri))
+    .returning();
+  if (!req) return false;
+
+  await sendFollowResponseActivity(dbCtx, config, federation, "reject", req);
+  return true;
+}
+
+/**
+ * Removes an existing follower: deletes it from `followers` and sends Reject(Follow) to revoke the follow.
+ */
+export async function removeFollower(
+  dbCtx: DatabaseContext,
+  config: AppConfig,
+  federation: AppFederation,
+  targetActorUri: string,
+): Promise<boolean> {
+  const [removed] = await dbCtx.db
+    .delete(followers)
+    .where(eq(followers.actorUri, targetActorUri))
+    .returning();
+  if (!removed) return false;
+
+  await sendFollowResponseActivity(dbCtx, config, federation, "reject", removed);
+  return true;
+}
+
+/**
+ * Blocks a specific Actor URI, deletes any existing follower / pending follow request,
+ * and sends Reject(Follow) when a relationship or request existed.
+ */
+export async function blockActorAndReject(
+  dbCtx: DatabaseContext,
+  config: AppConfig,
+  federation: AppFederation,
+  params: { actorUri: string; domain: string; reason?: string },
+): Promise<void> {
+  const reason = params.reason ?? "";
+  const removed = await dbCtx.db.transaction(async (tx) => {
+    await tx
+      .insert(blockedActors)
+      .values({
+        actorUri: params.actorUri,
+        domain: params.domain.toLowerCase(),
+        reason,
+        blockedAt: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: blockedActors.actorUri,
+        set: {
+          domain: params.domain.toLowerCase(),
+          reason,
+          blockedAt: new Date(),
+        },
+      });
+
+    const [removedFollower] = await tx
+      .delete(followers)
+      .where(eq(followers.actorUri, params.actorUri))
+      .returning();
+    const [removedRequest] = await tx
+      .delete(followRequests)
+      .where(eq(followRequests.actorUri, params.actorUri))
+      .returning();
+
+    return removedRequest ?? removedFollower ?? null;
+  });
+
+  if (removed) {
+    await sendFollowResponseActivity(dbCtx, config, federation, "reject", removed);
+  }
 }
