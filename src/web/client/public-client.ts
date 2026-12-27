@@ -106,11 +106,9 @@ document.addEventListener("click", async (event) => {
     const alt = lightboxBtn.dataset.lightboxAlt ?? "";
     const dlg = document.getElementById("solilu-lightbox") as HTMLDialogElement | null;
     const img = document.getElementById("solilu-lightbox-img") as HTMLImageElement | null;
-    const caption = document.getElementById("solilu-lightbox-alt");
-    if (dlg && img && caption) {
+    if (dlg && img) {
       img.src = src;
       img.alt = alt;
-      caption.textContent = alt || cm.noAltText;
       dlg.showModal();
     }
   }
