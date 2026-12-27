@@ -16,6 +16,8 @@ export const siteSettings = pgTable("site_settings", {
   siteDescription: text("site_description").notNull().default("A solo ActivityPub microblog."),
   siteIconUrl: text("site_icon_url"),
   siteIcon512Url: text("site_icon_512_url"),
+  siteAppIconUrl: text("site_app_icon_url"),
+  siteAppIcon512Url: text("site_app_icon_512_url"),
   locale: text("locale", { enum: ["ja", "en"] }).notNull().default("ja"),
   timezone: text("timezone").notNull().default("Asia/Tokyo"),
   colorMode: text("color_mode", { enum: ["system", "light", "dark"] })

@@ -29,6 +29,8 @@ export async function getOrDefaultSiteSettings(dbCtx: DatabaseContext): Promise<
     siteDescription: "Solo ActivityPub microblog",
     siteIconUrl: null,
     siteIcon512Url: null,
+    siteAppIconUrl: null,
+    siteAppIcon512Url: null,
     locale: "ja",
     timezone: "Asia/Tokyo",
     colorMode: "system",

@@ -120,6 +120,7 @@ export interface ProcessedSiteIcon {
 export async function processUploadedSiteIcon(
   inputBuffer: Buffer,
   declaredMimeType?: string,
+  options: { fit?: "cover" | "contain" } = {},
 ): Promise<ProcessedSiteIcon> {
   if (inputBuffer.length === 0) {
     throw new Error("Uploaded icon is empty");
@@ -136,15 +137,21 @@ export async function processUploadedSiteIcon(
     throw new Error(`Unsupported or unrecognized image format: ${probe.format ?? "unknown"}`);
   }
 
+  const fit = options.fit ?? "cover";
+  const resizeOpts =
+    fit === "contain"
+      ? ({ fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } } as const)
+      : ({ fit: "cover", position: "centre" } as const);
+
   const [png192, png512] = await Promise.all([
     sharp(inputBuffer, { limitInputPixels: 40_000_000 })
       .rotate()
-      .resize(192, 192, { fit: "cover", position: "centre" })
+      .resize(192, 192, resizeOpts)
       .png({ compressionLevel: 9 })
       .toBuffer(),
     sharp(inputBuffer, { limitInputPixels: 40_000_000 })
       .rotate()
-      .resize(512, 512, { fit: "cover", position: "centre" })
+      .resize(512, 512, resizeOpts)
       .png({ compressionLevel: 9 })
       .toBuffer(),
   ]);
