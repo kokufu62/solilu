@@ -30,7 +30,12 @@
     "onlyBuiltDependencies": [
       "sharp",
       "esbuild"
-    ]
+    ],
+    "overrides": {
+      "es-toolkit": "^1.53.1",
+      "@opentelemetry/core": "^2.8.0",
+      "esbuild": "^0.28.2"
+    }
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.4",
