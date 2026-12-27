@@ -204,6 +204,7 @@ export interface Messages {
   noPostsYet: string;
   loadMore: string;
   thread: string;
+  copyUrl: string;
   followersOnly: string;
   sensitive: string;
   edited: string;
@@ -364,6 +365,7 @@ const JA_MESSAGES: Messages = {
   noPostsYet: "投稿はまだありません",
   loadMore: "もっと見る",
   thread: "スレッド",
+  copyUrl: "URLをコピー",
   followersOnly: "フォロワー限定",
   sensitive: "センシティブ",
   edited: "編集済",
@@ -529,6 +531,7 @@ const EN_MESSAGES: Messages = {
   noPostsYet: "No posts yet",
   loadMore: "Load more",
   thread: "Thread",
+  copyUrl: "Copy URL",
   followersOnly: "Followers only",
   sensitive: "Sensitive",
   edited: "Edited",

@@ -22,6 +22,7 @@ export interface ClientMessages {
   previewEmpty: string;
   previewOffline: string;
   previewError: string;
+  copied: string;
 }
 
 const JA_CLIENT: ClientMessages = {
@@ -49,6 +50,7 @@ const JA_CLIENT: ClientMessages = {
   previewEmpty: "本文を入力するとここに表示プレビューが出ます",
   previewOffline: "オフラインのためプレビューを表示できません",
   previewError: "プレビューの取得に失敗しました",
+  copied: "コピーしました",
 };
 
 const EN_CLIENT: ClientMessages = {
@@ -76,6 +78,7 @@ const EN_CLIENT: ClientMessages = {
   previewEmpty: "Type something above to see a live preview",
   previewOffline: "Preview is unavailable while offline",
   previewError: "Failed to render preview",
+  copied: "Copied",
 };
 
 export function getClientMessages(): ClientMessages {
