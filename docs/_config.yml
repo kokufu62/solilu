@@ -1,0 +1,10 @@
+title: solilu ドキュメント
+description: おひとりさま ActivityPub ミニブログ + PWA（solilu）のセットアップ・運用ガイド
+lang: ja
+theme: jekyll-theme-primer
+markdown: kramdown
+plugins:
+  - jekyll-relative-links
+relative_links:
+  enabled: true
+  collections: true
