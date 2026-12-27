@@ -49,8 +49,8 @@ export function Layout({
       ? settings.colorMode
       : "system";
   const hasCustomIcon = Boolean(settings.siteIconUrl);
-  const brandIconUrl = settings.siteIconUrl || "/icons/solilu-mark.svg?v=32";
-  const appleTouchIconUrl = settings.siteIconUrl || "/icons/icon-192.png?v=32";
+  const brandIconUrl = settings.siteIconUrl || "/icons/solilu-mark.svg?v=33";
+  const appleTouchIconUrl = settings.siteIconUrl || "/icons/icon-192.png?v=33";
   const showFab = isAdmin && activeNav !== "compose";
   const hasAdvancedFilter = Boolean(filter.from || filter.to || filter.sort === "asc");
   const hasAnyFilter = Boolean(filter.q || hasAdvancedFilter);
@@ -313,7 +313,7 @@ export function Layout({
           title={`${settings.siteName} RSS Feed`}
           href="/rss.xml"
         />
-        <link rel="stylesheet" href="/styles.css?v=32" />
+        <link rel="stylesheet" href="/styles.css?v=33" />
       </head>
       <body class="min-h-screen flex flex-col">
         {/* Mobile/Tablet sticky header with hamburger button on the right */}
@@ -421,7 +421,6 @@ export function Layout({
               alt=""
               class="max-h-[75vh] max-w-full rounded-lg object-contain"
             />
-            <p id="solilu-lightbox-alt" class="text-xs text-white/80" />
             <div class="flex justify-end">
               <button
                 type="button"
@@ -434,8 +433,8 @@ export function Layout({
           </div>
         </dialog>
 
-        <script src="/assets/public-client.js?v=32" defer />
-        {includeAdminScript && <script src="/assets/admin-client.js?v=32" defer />}
+        <script src="/assets/public-client.js?v=33" defer />
+        {includeAdminScript && <script src="/assets/admin-client.js?v=33" defer />}
       </body>
     </html>
     </>

@@ -468,6 +468,16 @@ describe("ActivityPub protocol, guardrails, GUI, PWA, and feeds", () => {
       "Second photo",
       "Third photo",
     ]);
+
+    // Public HTML keeps <img alt="..."> for accessibility without overlaying visible ALT badges or lightbox caption text
+    const htmlRes = await instance.app.request(`https://solilu.example/posts/${post.id}`, {
+      headers: { Accept: "text/html" },
+    });
+    expect(htmlRes.status).toBe(200);
+    const html = await htmlRes.text();
+    expect(html).toContain('alt="First photo"');
+    expect(html).not.toContain(">ALT<");
+    expect(html).not.toContain("solilu-lightbox-alt");
   });
 
   it("supports keyword search, date-range filtering (including start-date-only), and asc/desc sorting", async () => {
