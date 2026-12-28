@@ -1,0 +1,1 @@
+ALTER TABLE "site_settings" ADD COLUMN "expand_cw_by_default" boolean DEFAULT false NOT NULL;
