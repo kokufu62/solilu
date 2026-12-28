@@ -52,6 +52,89 @@ document.addEventListener("click", (event) => {
   });
 });
 
+// Keep open post action menus within viewport bounds (flip up/down + clamp horizontally/vertically)
+function positionPostMenu(menu: HTMLDetailsElement): void {
+  const panel = menu.querySelector<HTMLElement>("[data-post-menu-panel]");
+  const summary = menu.querySelector<HTMLElement>("summary");
+  if (!panel || !summary) return;
+
+  panel.style.transform = "";
+  if (!menu.open) {
+    panel.classList.add("bottom-full", "mb-1.5");
+    panel.classList.remove("top-full", "mt-1.5");
+    return;
+  }
+
+  const margin = 8;
+  const gap = 6;
+  const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
+  const viewportHeight = document.documentElement.clientHeight || window.innerHeight;
+  const headerEl = document.getElementById("solilu-mobile-header");
+  const headerRect = headerEl ? headerEl.getBoundingClientRect() : null;
+  const headerBottom =
+    headerRect && headerRect.height > 0 && headerRect.bottom > 0 ? headerRect.bottom : 0;
+  const safeTop = Math.max(margin, headerBottom + 6);
+  const safeBottom = Math.max(safeTop + 1, viewportHeight - margin);
+
+  const summaryRect = summary.getBoundingClientRect();
+  if (summaryRect.bottom <= 0 || summaryRect.top >= viewportHeight) {
+    menu.open = false;
+    return;
+  }
+
+  const spaceAbove = summaryRect.top - safeTop;
+  const spaceBelow = safeBottom - summaryRect.bottom;
+  const needed = panel.offsetHeight + gap;
+  const openDown = spaceAbove < needed && spaceBelow >= spaceAbove;
+
+  panel.classList.toggle("bottom-full", !openDown);
+  panel.classList.toggle("mb-1.5", !openDown);
+  panel.classList.toggle("top-full", openDown);
+  panel.classList.toggle("mt-1.5", openDown);
+
+  const rect = panel.getBoundingClientRect();
+  const maxRight = viewportWidth - margin;
+  let dx = 0;
+  let dy = 0;
+
+  if (rect.right > maxRight) {
+    dx = maxRight - rect.right;
+  }
+  if (rect.left + dx < margin) {
+    dx = margin - rect.left;
+  }
+  if (rect.bottom > safeBottom) {
+    dy = safeBottom - rect.bottom;
+  }
+  if (rect.top + dy < safeTop) {
+    dy = safeTop - rect.top;
+  }
+
+  if (dx !== 0 || dy !== 0) {
+    panel.style.transform = `translate(${Math.round(dx)}px, ${Math.round(dy)}px)`;
+  }
+}
+
+function repositionOpenPostMenus(): void {
+  document
+    .querySelectorAll<HTMLDetailsElement>("details[data-post-menu][open]")
+    .forEach(positionPostMenu);
+}
+
+document.addEventListener(
+  "toggle",
+  (event) => {
+    const el = event.target;
+    if (el instanceof HTMLDetailsElement && el.matches("details[data-post-menu]")) {
+      positionPostMenu(el);
+    }
+  },
+  true,
+);
+
+window.addEventListener("resize", repositionOpenPostMenus);
+window.addEventListener("scroll", repositionOpenPostMenus, { passive: true });
+
 const copyBtnStates = new WeakMap<HTMLElement, { origHtml: string; timer?: number }>();
 
 async function copyTextToClipboard(text: string): Promise<boolean> {
