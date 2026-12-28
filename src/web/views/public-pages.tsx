@@ -153,6 +153,7 @@ export function TimelinePage({
                   returnTo={returnTo}
                   expandCwByDefault={settings.expandCwByDefault}
                   showSensitiveWithoutCw={settings.showSensitiveWithoutCw}
+                  mediaThumbnailSize={settings.mediaThumbnailSize}
                   collapseLongPost
                 />
               ))}
@@ -239,6 +240,7 @@ export function ThreadPage({
             showThreadConnector={idx < threadPosts.length - 1}
             expandCwByDefault={settings.expandCwByDefault}
             showSensitiveWithoutCw={settings.showSensitiveWithoutCw}
+            mediaThumbnailSize={settings.mediaThumbnailSize}
           />
         ))}
       </div>
