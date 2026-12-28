@@ -491,7 +491,7 @@ export function AdminSettingsPage({
               data-pending-followers-badge
               aria-label={`${t.followersPending} ${pendingCount}`}
               title={`${t.followersPending} ${pendingCount}`}
-              class="inline-flex min-w-5 items-center justify-center rounded-full bg-red-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white tabular-nums"
+              class="inline-flex min-w-5 items-center justify-center rounded-full bg-green-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white tabular-nums"
             >
               {pendingCount > 99 ? "99+" : pendingCount}
             </span>
