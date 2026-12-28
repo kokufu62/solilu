@@ -241,7 +241,7 @@ describe("Navigation, history-clean AJAX POSTs, and performance optimizations", 
     expect(adminHomeHtml).toContain(`rel="prefetch" href="${adminScriptUrl}"`);
     expect(adminHomeHtml).toContain('data-ajax-nav="back"');
 
-    // Compose page with replyTo: prefetches base in parallel, renders reply preview + smart-back
+    // Compose page with replyTo: prefetches base in parallel, renders reply preview + smart-back + autofocus
     const composeRes = await instance.app.request(
       `https://nav.solilu.example/admin/compose?replyTo=${encodeURIComponent(parent.id)}&returnTo=/`,
       { headers: { Cookie: cookieHeader } },
@@ -250,6 +250,7 @@ describe("Navigation, history-clean AJAX POSTs, and performance optimizations", 
     const composeHtml = await composeRes.text();
     expect(composeHtml).toContain("data-smart-back");
     expect(composeHtml).toContain("Root post for thread and reply");
+    expect(composeHtml).toMatch(/id="composer-content"[^>]*autofocus/);
 
     // Thread page: renders data-smart-back="timeline" and both thread posts
     const threadRes = await instance.app.request(`https://nav.solilu.example/posts/${parent.id}`);

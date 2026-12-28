@@ -327,7 +327,30 @@ if (composerForm && contentEl && cwEl) {
     }
   };
 
+  const focusComposerBody = (moveCaretToEnd: boolean) => {
+    if (contentEl.readOnly || contentEl.disabled) return;
+    const active = document.activeElement;
+    if (
+      active &&
+      active !== document.body &&
+      active !== document.documentElement &&
+      active !== contentEl
+    ) {
+      return;
+    }
+    contentEl.focus({ preventScroll: true });
+    if (moveCaretToEnd) {
+      const end = contentEl.value.length;
+      try {
+        contentEl.setSelectionRange(end, end);
+      } catch {
+        // ignore selection errors
+      }
+    }
+  };
+
   updateOnlineUi();
+  focusComposerBody(true);
   void loadDraft(draftKey).then((draft) => {
     if (draft && !contentEl.value && !cwEl.value) {
       contentEl.value = draft.content;
@@ -337,7 +360,14 @@ if (composerForm && contentEl && cwEl) {
       }
       if (draft.content) {
         contentEl.dispatchEvent(new Event("input", { bubbles: true }));
+        focusComposerBody(true);
       }
+    }
+  });
+
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) {
+      focusComposerBody(false);
     }
   });
 
