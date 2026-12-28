@@ -47,6 +47,7 @@ import {
   posts,
   siteSettings,
   type FollowPolicy,
+  type MediaThumbnailSize,
 } from "../../db/schema.js";
 import {
   defaultTimezoneForLocale,
@@ -1638,6 +1639,10 @@ export function registerAdminRoutes(
     const themeColor = /^#[0-9a-fA-F]{6}$/.test(themeColorRaw) ? themeColorRaw : "#22c55e";
     const defaultVisibility =
       String(form.default_visibility ?? "public") === "followers" ? "followers" : "public";
+    const mediaThumbnailSize: MediaThumbnailSize =
+      String(form.media_thumbnail_size ?? prevSettings.mediaThumbnailSize ?? "large") === "small"
+        ? "small"
+        : "large";
     const expandCwByDefault =
       form.expand_cw_by_default === "1" || form.expand_cw_by_default === "on";
     const showSensitiveWithoutCw =
@@ -1732,6 +1737,7 @@ export function registerAdminRoutes(
           colorMode,
           themeColor,
           defaultVisibility,
+          mediaThumbnailSize,
           expandCwByDefault,
           showSensitiveWithoutCw,
           aboutMarkdown: defaultLegal.aboutMarkdown,
@@ -1751,6 +1757,7 @@ export function registerAdminRoutes(
             colorMode,
             themeColor,
             defaultVisibility,
+            mediaThumbnailSize,
             expandCwByDefault,
             showSensitiveWithoutCw,
             ...(siteIconPatch ?? {}),

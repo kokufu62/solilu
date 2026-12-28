@@ -1,0 +1,1 @@
+ALTER TABLE "site_settings" ADD COLUMN "media_thumbnail_size" text DEFAULT 'large' NOT NULL;

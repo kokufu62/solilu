@@ -27,6 +27,9 @@ export const siteSettings = pgTable("site_settings", {
   defaultVisibility: text("default_visibility", { enum: ["public", "followers"] })
     .notNull()
     .default("public"),
+  mediaThumbnailSize: text("media_thumbnail_size", { enum: ["large", "small"] })
+    .notNull()
+    .default("large"),
   expandCwByDefault: boolean("expand_cw_by_default").notNull().default(false),
   showSensitiveWithoutCw: boolean("show_sensitive_without_cw").notNull().default(false),
   followersLastSeenAt: timestamp("followers_last_seen_at", { withTimezone: true })
@@ -249,6 +252,7 @@ export type PasskeyRow = typeof passkeys.$inferSelect;
 export type PostRow = typeof posts.$inferSelect;
 export type PostAttachmentRow = typeof postAttachments.$inferSelect;
 export type FollowPolicy = "auto" | "manual" | "closed";
+export type MediaThumbnailSize = "large" | "small";
 export type FollowerRow = typeof followers.$inferSelect;
 export type FollowRequestRow = typeof followRequests.$inferSelect;
 export type BlockedDomainRow = typeof blockedDomains.$inferSelect;

@@ -113,6 +113,13 @@
       "when": 1798453697085,
       "tag": "0015_freezing_argent",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1798455174238,
+      "tag": "0016_bizarre_next_avengers",
+      "breakpoints": true
     }
   ]
 }
