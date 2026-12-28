@@ -43,6 +43,7 @@ import {
   followers,
   followRequests,
   passkeys,
+  posts,
   siteSettings,
   type FollowPolicy,
 } from "../../db/schema.js";
@@ -428,6 +429,36 @@ export function registerAdminRoutes(
   const adminApp = new Hono<{ Variables: AdminVariables }>();
   const authMw = requireAdminAuth(dbCtx);
 
+  // Convert POST 3xx redirects into JSON { ok: true, redirectUrl } when client sends X-Solilu-Ajax: 1
+  // so client JS can navigate cleanly without leaving compose/edit/settings POSTs in browser history.
+  adminApp.use("*", async (c, next) => {
+    await next();
+    if (
+      c.req.method === "POST" &&
+      c.req.header("x-solilu-ajax") === "1" &&
+      c.res.status >= 300 &&
+      c.res.status < 400
+    ) {
+      const location = c.res.headers.get("location");
+      if (location) {
+        const headers = new Headers();
+        const setCookies =
+          typeof c.res.headers.getSetCookie === "function"
+            ? c.res.headers.getSetCookie()
+            : [];
+        for (const cookie of setCookies) {
+          headers.append("Set-Cookie", cookie);
+        }
+        headers.set("Content-Type", "application/json; charset=utf-8");
+        headers.set("Cache-Control", "no-store, private");
+        c.res = new Response(JSON.stringify({ ok: true, redirectUrl: location }), {
+          status: 200,
+          headers,
+        });
+      }
+    }
+  });
+
   adminApp.use("*", async (c, next) => {
     const p = c.req.path;
     if (p === "/admin/login" || p === "/admin/setup" || p.startsWith("/admin/auth/")) {
@@ -440,17 +471,37 @@ export function registerAdminRoutes(
   // Dedicated posting screen
   adminApp.get("/compose", async (c) => {
     const session = c.get("adminSession");
-    const [settings, [actorRow]] = await Promise.all([
-      getOrDefaultSiteSettings(dbCtx),
-      dbCtx.db.select().from(actor).limit(1),
+    const base = c.get("adminPageBase");
+    const replyToId = (c.req.query("replyTo") ?? "").trim();
+
+    const [settings, actorRow, replyRows] = await Promise.all([
+      base ? Promise.resolve(base.settings) : getOrDefaultSiteSettings(dbCtx),
+      base
+        ? Promise.resolve(base.actorRow)
+        : dbCtx.db
+            .select()
+            .from(actor)
+            .limit(1)
+            .then((r) => r[0] ?? null),
+      replyToId
+        ? dbCtx.db
+            .select({
+              id: posts.id,
+              visibility: posts.visibility,
+              contentMarkdown: posts.contentMarkdown,
+              deletedAt: posts.deletedAt,
+            })
+            .from(posts)
+            .where(eq(posts.id, replyToId))
+            .limit(1)
+        : Promise.resolve([]),
     ]);
 
     if (!actorRow) {
       return c.text("Actor not initialized. Run pnpm cli init.", 500);
     }
 
-    const replyToId = c.req.query("replyTo");
-    const replyTarget = replyToId ? await getPostWithAttachments(dbCtx, replyToId) : null;
+    const replyTarget = replyRows[0] && !replyRows[0].deletedAt ? replyRows[0] : null;
     const returnTo = sanitizeReturnTo(c.req.query("returnTo"), "/");
     const flash = c.req.query("msg");
 
@@ -459,7 +510,7 @@ export function registerAdminRoutes(
         settings={settings}
         actorRow={actorRow}
         origin={config.APP_ORIGIN}
-        replyTarget={replyTarget && !replyTarget.deletedAt ? replyTarget : null}
+        replyTarget={replyTarget}
         returnTo={returnTo}
         csrfToken={session.csrfToken}
         flashMessage={flash}
@@ -470,11 +521,11 @@ export function registerAdminRoutes(
   // Dedicated administration & settings screen
   adminApp.get("/", async (c) => {
     const session = c.get("adminSession");
+    const base = c.get("adminPageBase");
     const [
       settings,
-      [actorRow],
-      [activeCount],
-      [deadCount],
+      actorRow,
+      followerCounts,
       [pendingCount],
       followerList,
       pendingRequests,
@@ -482,10 +533,18 @@ export function registerAdminRoutes(
       blockedActorList,
       registeredPasskeys,
     ] = await Promise.all([
-      getOrDefaultSiteSettings(dbCtx),
-      dbCtx.db.select().from(actor).limit(1),
-      dbCtx.db.select({ value: count() }).from(followers).where(eq(followers.isDead, false)),
-      dbCtx.db.select({ value: count() }).from(followers).where(eq(followers.isDead, true)),
+      base ? Promise.resolve(base.settings) : getOrDefaultSiteSettings(dbCtx),
+      base
+        ? Promise.resolve(base.actorRow)
+        : dbCtx.db
+            .select()
+            .from(actor)
+            .limit(1)
+            .then((r) => r[0] ?? null),
+      dbCtx.db
+        .select({ isDead: followers.isDead, value: count() })
+        .from(followers)
+        .groupBy(followers.isDead),
       dbCtx.db.select({ value: count() }).from(followRequests),
       dbCtx.db.select().from(followers).orderBy(desc(followers.followedAt)).limit(200),
       dbCtx.db.select().from(followRequests).orderBy(desc(followRequests.requestedAt)).limit(200),
@@ -498,6 +557,16 @@ export function registerAdminRoutes(
       return c.text("Actor not initialized. Run pnpm cli init.", 500);
     }
 
+    let activeFollowers = 0;
+    let deadFollowers = 0;
+    for (const row of followerCounts) {
+      if (row.isDead) {
+        deadFollowers = Number(row.value ?? 0);
+      } else {
+        activeFollowers = Number(row.value ?? 0);
+      }
+    }
+
     const flash = c.req.query("msg");
 
     return c.html(
@@ -506,8 +575,8 @@ export function registerAdminRoutes(
         actorRow={actorRow}
         origin={config.APP_ORIGIN}
         followerStats={{
-          active: Number(activeCount?.value ?? 0),
-          dead: Number(deadCount?.value ?? 0),
+          active: activeFollowers,
+          dead: deadFollowers,
           pending: Number(pendingCount?.value ?? 0),
         }}
         followerList={followerList}
@@ -1087,9 +1156,16 @@ export function registerAdminRoutes(
 
   adminApp.get("/posts/:id/edit", async (c) => {
     const session = c.get("adminSession");
-    const [settings, [actorRow], post] = await Promise.all([
-      getOrDefaultSiteSettings(dbCtx),
-      dbCtx.db.select().from(actor).limit(1),
+    const base = c.get("adminPageBase");
+    const [settings, actorRow, post] = await Promise.all([
+      base ? Promise.resolve(base.settings) : getOrDefaultSiteSettings(dbCtx),
+      base
+        ? Promise.resolve(base.actorRow)
+        : dbCtx.db
+            .select()
+            .from(actor)
+            .limit(1)
+            .then((r) => r[0] ?? null),
       getPostWithAttachments(dbCtx, c.req.param("id")),
     ]);
     if (!post || post.deletedAt) return c.notFound();
@@ -1097,7 +1173,7 @@ export function registerAdminRoutes(
     return c.html(
       <AdminEditPostPage
         settings={settings}
-        actorRow={actorRow ?? null}
+        actorRow={actorRow}
         origin={config.APP_ORIGIN}
         post={post}
         returnTo={returnTo}

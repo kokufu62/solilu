@@ -3,9 +3,21 @@ import { getClientMessages } from "../../i18n/client.js";
 import { sanitizeMp4RangeReader } from "../../media/video-mp4.js";
 import { sanitizeWebmBuffer } from "../../media/video-webm.js";
 import { initPostFormLoadingSpinners, setButtonLoading } from "./button-loading.js";
+import {
+  initAjaxNavForms,
+  initBackRefreshGuard,
+  initSmartBackLinks,
+  navigateAfterSubmit,
+  stripFlashQueryParam,
+  submitFormAjax,
+} from "./navigation.js";
 
 const cm = getClientMessages();
+initBackRefreshGuard();
+initSmartBackLinks();
+initAjaxNavForms();
 initPostFormLoadingSpinners();
+stripFlashQueryParam();
 
 function setAuthStatus(message: string, isError = false) {
   const el = document.getElementById("auth-status");
@@ -40,7 +52,7 @@ if (loginBtn) {
         const err = await verifyRes.json().catch(() => ({}));
         throw new Error(err.error || cm.failedPasskeyAuth);
       }
-      window.location.href = "/admin/compose";
+      window.location.replace("/admin/compose");
     } catch (err) {
       setAuthStatus(err instanceof Error ? err.message : String(err), true);
       setButtonLoading(loginBtn, false);
@@ -79,7 +91,7 @@ if (setupBtn) {
         const err = await verifyRes.json().catch(() => ({}));
         throw new Error(err.error || cm.failedPasskeyReg);
       }
-      window.location.href = "/admin/compose";
+      window.location.replace("/admin/compose");
     } catch (err) {
       setAuthStatus(err instanceof Error ? err.message : String(err), true);
       setButtonLoading(setupBtn, false);
@@ -124,7 +136,7 @@ if (addPasskeyBtn) {
         const err = await verifyRes.json().catch(() => ({}));
         throw new Error(err.error || cm.failedPasskeyReg);
       }
-      window.location.href = `/admin?msg=${encodeURIComponent(cm.passkeyAdded)}`;
+      window.location.replace(`/admin?msg=${encodeURIComponent(cm.passkeyAdded)}`);
     } catch (err) {
       setAuthStatus(err instanceof Error ? err.message : String(err), true);
       setButtonLoading(addPasskeyBtn, false);
@@ -192,6 +204,25 @@ async function loadDraft(key: string): Promise<ComposerDraft | null> {
   }
 }
 
+async function clearDraft(key: string): Promise<void> {
+  try {
+    localStorage.removeItem(`solilu_draft:${key}`);
+  } catch {
+    // ignore storage errors
+  }
+  try {
+    const db = await openDraftDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(DRAFT_STORE, "readwrite");
+      tx.objectStore(DRAFT_STORE).delete(key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    // ignore indexedDB errors
+  }
+}
+
 const composerForm = document.getElementById("solilu-composer-form") as HTMLFormElement | null;
 const contentEl = document.getElementById("composer-content") as HTMLTextAreaElement | null;
 const cwEl = document.getElementById("composer-cw") as HTMLInputElement | null;
@@ -205,6 +236,15 @@ const LENGTH_COUNTER_THRESHOLD = Math.max(0, maxContentLength - 2_000);
 const isContentOverLimit = (): boolean =>
   Boolean(contentEl && contentEl.value.length > maxContentLength);
 let isUploadingVideos = false;
+let isDraftSaveLocked = false;
+let draftDebounceTimer: number | undefined;
+
+const cancelPendingDraftSave = () => {
+  if (draftDebounceTimer !== undefined) {
+    window.clearTimeout(draftDebounceTimer);
+    draftDebounceTimer = undefined;
+  }
+};
 
 const contentForm = contentEl?.closest("form") as HTMLFormElement | null;
 const contentSubmitBtn =
@@ -254,7 +294,9 @@ if (contentEl) {
   contentEl.addEventListener("input", updateContentLengthUi);
   window.addEventListener("pageshow", () => {
     isUploadingVideos = false;
+    isDraftSaveLocked = false;
     contentEl.readOnly = false;
+    if (cwEl) cwEl.readOnly = false;
     updateContentLengthUi();
   });
   contentForm?.addEventListener("submit", (event) => {
@@ -299,16 +341,18 @@ if (composerForm && contentEl && cwEl) {
     }
   });
 
-  let debounceTimer: number | undefined;
   const persist = () => {
-    window.clearTimeout(debounceTimer);
-    debounceTimer = window.setTimeout(async () => {
+    if (isDraftSaveLocked) return;
+    cancelPendingDraftSave();
+    draftDebounceTimer = window.setTimeout(async () => {
+      draftDebounceTimer = undefined;
+      if (isDraftSaveLocked) return;
       await saveDraft(draftKey, {
         content: contentEl.value,
         cw: cwEl.value,
         updatedAt: Date.now(),
       });
-      if (draftStatusEl) {
+      if (draftStatusEl && !isDraftSaveLocked) {
         draftStatusEl.textContent = contentEl.value || cwEl.value ? cm.draftSaved : "";
       }
     }, 300);
@@ -738,32 +782,36 @@ if (imageInput && addImagesBtn && previewList) {
     }
   });
 
-  // Intercept form submission when video attachments are present to sanitize, upload with progress,
-  // and submit encrypted media tokens alongside any images & post text
+  // Intercept composer submission to handle video uploads (when present), submit via AJAX,
+  // clear local draft on confirmed publish, and navigate cleanly without leaving /admin/compose in Back history
   if (composerForm) {
     composerForm.addEventListener("submit", async (event) => {
       if (event.defaultPrevented || isContentOverLimit()) {
         event.preventDefault();
         return;
       }
-      const videoItems = selectedItems.filter((item) => item.kind === "video");
-      if (videoItems.length === 0) {
-        return; // Standard form submit for text-only or image-only posts
-      }
 
       event.preventDefault();
       if (isUploadingVideos) return;
       isUploadingVideos = true;
+      isDraftSaveLocked = true;
+      cancelPendingDraftSave();
       hideWarning();
       if (contentEl) contentEl.readOnly = true;
+      if (cwEl) cwEl.readOnly = true;
       if (publishBtn) setButtonLoading(publishBtn, true, { disableButton: true });
       addImagesBtn.disabled = true;
       addImagesBtn.classList.add("opacity-50");
 
+      const videoItems = selectedItems.filter((item) => item.kind === "video");
       const csrfInput = composerForm.querySelector<HTMLInputElement>(
         'input[name="csrf_token"]',
       );
       const csrfToken = csrfInput?.value ?? "";
+      const replyInput = composerForm.querySelector<HTMLInputElement>(
+        'input[name="in_reply_to_post_id"]',
+      );
+      const draftKey = replyInput?.value ? `reply:${replyInput.value}` : "current";
 
       // Remove any stale hidden token inputs from a previously failed attempt
       composerForm
@@ -887,21 +935,23 @@ if (imageInput && addImagesBtn && previewList) {
         }
 
         // Attach encrypted video tokens and strip raw video files from <input type="file">
-        syncFileInput(true);
-        for (const uploaded of uploadedTokens) {
-          const tokenInput = document.createElement("input");
-          tokenInput.type = "hidden";
-          tokenInput.name = "uploaded_media_tokens";
-          tokenInput.value = uploaded.token;
-          tokenInput.dataset.uploadedVideoField = "1";
+        if (videoItems.length > 0) {
+          syncFileInput(true);
+          for (const uploaded of uploadedTokens) {
+            const tokenInput = document.createElement("input");
+            tokenInput.type = "hidden";
+            tokenInput.name = "uploaded_media_tokens";
+            tokenInput.value = uploaded.token;
+            tokenInput.dataset.uploadedVideoField = "1";
 
-          const altHidden = document.createElement("input");
-          altHidden.type = "hidden";
-          altHidden.name = "uploaded_media_alts";
-          altHidden.value = uploaded.alt;
-          altHidden.dataset.uploadedVideoField = "1";
+            const altHidden = document.createElement("input");
+            altHidden.type = "hidden";
+            altHidden.name = "uploaded_media_alts";
+            altHidden.value = uploaded.alt;
+            altHidden.dataset.uploadedVideoField = "1";
 
-          composerForm.append(tokenInput, altHidden);
+            composerForm.append(tokenInput, altHidden);
+          }
         }
 
         if (isContentOverLimit()) {
@@ -914,11 +964,47 @@ if (imageInput && addImagesBtn && previewList) {
           );
         }
 
-        setProgress(cm.publishingPost, 100);
-        composerForm.submit();
+        if (videoItems.length > 0) {
+          setProgress(cm.publishingPost, 100);
+        }
+
+        const result = await submitFormAjax(composerForm, publishBtn);
+        if (!result.ok) {
+          throw new Error(result.error);
+        }
+
+        let targetUrl: URL;
+        try {
+          targetUrl = new URL(result.redirectUrl, window.location.origin);
+        } catch {
+          targetUrl = new URL("/", window.location.origin);
+        }
+        if (targetUrl.origin !== window.location.origin) {
+          window.location.replace("/");
+          return;
+        }
+
+        // Only clear local draft when the server explicitly confirmed publish via solilu_clear_draft cookie
+        const publishConfirmed = /(?:^|;\s*)solilu_clear_draft=/.test(document.cookie);
+        if (
+          !publishConfirmed ||
+          targetUrl.pathname === "/admin/compose" ||
+          targetUrl.pathname === "/admin/login"
+        ) {
+          window.location.replace(targetUrl.href);
+          return;
+        }
+
+        cancelPendingDraftSave();
+        await clearDraft(draftKey);
+        const secureAttr = window.location.protocol === "https:" ? "; Secure" : "";
+        document.cookie = `solilu_clear_draft=; Path=/; Max-Age=0; SameSite=Lax${secureAttr}`;
+        navigateAfterSubmit(targetUrl.href, { allowBack: true });
       } catch (err) {
         isUploadingVideos = false;
+        isDraftSaveLocked = false;
         if (contentEl) contentEl.readOnly = false;
+        if (cwEl) cwEl.readOnly = false;
         syncFileInput(false);
         setProgress(null);
         showWarning(
