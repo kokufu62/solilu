@@ -1,5 +1,5 @@
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
-import { count, desc, eq, like, or } from "drizzle-orm";
+import { count, desc, eq, gt, inArray, like, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { setCookie } from "hono/cookie";
 import { uuidv7 } from "uuidv7";
@@ -7,6 +7,7 @@ import {
   approveFollowRequest,
   blockActorAndReject,
   federateActorProfileUpdate,
+  getUnreadFollowCount,
   rejectFollowRequest,
   removeFollower,
   type AppFederation,
@@ -473,9 +474,9 @@ export function registerAdminRoutes(
     const session = c.get("adminSession");
     const base = c.get("adminPageBase");
     const replyToId = (c.req.query("replyTo") ?? "").trim();
+    const settings = base ? base.settings : await getOrDefaultSiteSettings(dbCtx);
 
-    const [settings, actorRow, replyRows] = await Promise.all([
-      base ? Promise.resolve(base.settings) : getOrDefaultSiteSettings(dbCtx),
+    const [actorRow, replyRows, followBadgeCount] = await Promise.all([
       base
         ? Promise.resolve(base.actorRow)
         : dbCtx.db
@@ -495,6 +496,7 @@ export function registerAdminRoutes(
             .where(eq(posts.id, replyToId))
             .limit(1)
         : Promise.resolve([]),
+      getUnreadFollowCount(dbCtx, settings.followersLastSeenAt),
     ]);
 
     if (!actorRow) {
@@ -514,6 +516,7 @@ export function registerAdminRoutes(
         returnTo={returnTo}
         csrfToken={session.csrfToken}
         flashMessage={flash}
+        followBadgeCount={followBadgeCount}
       />,
     );
   });
@@ -522,18 +525,27 @@ export function registerAdminRoutes(
   adminApp.get("/", async (c) => {
     const session = c.get("adminSession");
     const base = c.get("adminPageBase");
+    const settings = base ? base.settings : await getOrDefaultSiteSettings(dbCtx);
+    const prevFollowersLastSeenAt = settings.followersLastSeenAt;
+    const secPurpose = (c.req.header("sec-purpose") ?? "").toLowerCase();
+    const isNonViewRequest =
+      c.req.method === "HEAD" ||
+      secPurpose.includes("prefetch") ||
+      secPurpose.includes("prerender") ||
+      secPurpose.includes("preview") ||
+      (c.req.header("purpose") ?? "").toLowerCase() === "prefetch";
+
     const [
-      settings,
       actorRow,
       followerCounts,
-      [pendingCount],
+      [newFollowerCountRow],
+      [pendingCountRow],
       followerList,
       pendingRequests,
       blocked,
       blockedActorList,
       registeredPasskeys,
     ] = await Promise.all([
-      base ? Promise.resolve(base.settings) : getOrDefaultSiteSettings(dbCtx),
       base
         ? Promise.resolve(base.actorRow)
         : dbCtx.db
@@ -545,6 +557,10 @@ export function registerAdminRoutes(
         .select({ isDead: followers.isDead, value: count() })
         .from(followers)
         .groupBy(followers.isDead),
+      dbCtx.db
+        .select({ value: count() })
+        .from(followers)
+        .where(gt(followers.followedAt, prevFollowersLastSeenAt)),
       dbCtx.db.select({ value: count() }).from(followRequests),
       dbCtx.db.select().from(followers).orderBy(desc(followers.followedAt)).limit(200),
       dbCtx.db.select().from(followRequests).orderBy(desc(followRequests.requestedAt)).limit(200),
@@ -567,6 +583,30 @@ export function registerAdminRoutes(
       }
     }
 
+    const pendingCount = Number(pendingCountRow?.value ?? 0);
+    const newFollowerActorUris: string[] = [];
+    for (const f of followerList) {
+      if (f.followedAt.getTime() > prevFollowersLastSeenAt.getTime()) {
+        newFollowerActorUris.push(f.actorUri);
+      }
+    }
+    const newFollowerCount = Math.max(
+      Number(newFollowerCountRow?.value ?? 0),
+      newFollowerActorUris.length,
+    );
+
+    // Mark displayed new followers as seen atomically & monotonically (preserving Postgres microsecond precision
+    // and never swallowing concurrent followers that arrive after this query snapshot).
+    if (newFollowerActorUris.length > 0 && !isNonViewRequest) {
+      await dbCtx.db
+        .update(siteSettings)
+        .set({
+          followersLastSeenAt: sql`GREATEST(${siteSettings.followersLastSeenAt}, COALESCE((SELECT MAX(${followers.followedAt}) FROM ${followers} WHERE ${inArray(followers.actorUri, newFollowerActorUris)}), ${siteSettings.followersLastSeenAt}))`,
+        })
+        .where(eq(siteSettings.id, 1));
+    }
+
+    const followBadgeCount = isNonViewRequest ? pendingCount + newFollowerCount : pendingCount;
     const flash = c.req.query("msg");
 
     return c.html(
@@ -577,15 +617,18 @@ export function registerAdminRoutes(
         followerStats={{
           active: activeFollowers,
           dead: deadFollowers,
-          pending: Number(pendingCount?.value ?? 0),
+          pending: pendingCount,
         }}
         followerList={followerList}
         pendingRequests={pendingRequests}
+        newFollowerCount={newFollowerCount}
+        newFollowerActorUris={newFollowerActorUris}
         blocked={blocked}
         blockedActorList={blockedActorList}
         registeredPasskeys={registeredPasskeys}
         csrfToken={session.csrfToken}
         flashMessage={flash}
+        followBadgeCount={followBadgeCount}
       />,
     );
   });
@@ -1157,8 +1200,8 @@ export function registerAdminRoutes(
   adminApp.get("/posts/:id/edit", async (c) => {
     const session = c.get("adminSession");
     const base = c.get("adminPageBase");
-    const [settings, actorRow, post] = await Promise.all([
-      base ? Promise.resolve(base.settings) : getOrDefaultSiteSettings(dbCtx),
+    const settings = base ? base.settings : await getOrDefaultSiteSettings(dbCtx);
+    const [actorRow, post, followBadgeCount] = await Promise.all([
       base
         ? Promise.resolve(base.actorRow)
         : dbCtx.db
@@ -1167,6 +1210,7 @@ export function registerAdminRoutes(
             .limit(1)
             .then((r) => r[0] ?? null),
       getPostWithAttachments(dbCtx, c.req.param("id")),
+      getUnreadFollowCount(dbCtx, settings.followersLastSeenAt),
     ]);
     if (!post || post.deletedAt) return c.notFound();
     const returnTo = sanitizeReturnTo(c.req.query("returnTo"), `/posts/${post.id}`);
@@ -1178,6 +1222,7 @@ export function registerAdminRoutes(
         post={post}
         returnTo={returnTo}
         csrfToken={session.csrfToken}
+        followBadgeCount={followBadgeCount}
       />,
     );
   });

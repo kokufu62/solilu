@@ -188,6 +188,9 @@
   :where(:root[data-theme="dark"]) .border-white {
     border-color: var(--solilu-card);
   }
+  :where(:root[data-theme="dark"]) .ring-white {
+    --tw-ring-color: var(--solilu-card);
+  }
   :where(:root[data-theme="dark"]) .ring-white\/80 {
     --tw-ring-color: color-mix(in srgb, var(--solilu-card) 85%, transparent);
   }
@@ -211,6 +214,9 @@
     }
     :where(:root[data-theme="system"]) .border-white {
       border-color: var(--solilu-card);
+    }
+    :where(:root[data-theme="system"]) .ring-white {
+      --tw-ring-color: var(--solilu-card);
     }
     :where(:root[data-theme="system"]) .ring-white\/80 {
       --tw-ring-color: color-mix(in srgb, var(--solilu-card) 85%, transparent);

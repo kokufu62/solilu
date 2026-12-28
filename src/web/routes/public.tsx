@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import { Readable } from "node:stream";
 import { inArray } from "drizzle-orm";
 import type { Context, Hono } from "hono";
+import { getUnreadFollowCount } from "../../ap/federation.js";
 import { getThreadForPost, listPublicPostsPage } from "../../ap/posts.js";
 import {
   getDomainAndParents,
@@ -38,6 +39,7 @@ export async function getOrDefaultSiteSettings(dbCtx: DatabaseContext): Promise<
     defaultVisibility: "public",
     expandCwByDefault: false,
     showSensitiveWithoutCw: false,
+    followersLastSeenAt: new Date(),
     contactEmail: "",
     aboutMarkdown: defaultLegal.aboutMarkdown,
     privacyMarkdown: defaultLegal.privacyMarkdown,
@@ -92,16 +94,21 @@ export function registerPublicRoutes(
       c.header("Cache-Control", "private, no-store");
     }
 
-    const page = await listPublicPostsPage(dbCtx, {
-      tag: activeTag,
-      cursor,
-      query: filter.q || undefined,
-      fromDate: filter.from || undefined,
-      toDate: filter.to || undefined,
-      timeZone: settings.timezone,
-      sort: filter.sort,
-      includeFollowersOnly: isAdmin,
-    });
+    const [page, followBadgeCount] = await Promise.all([
+      listPublicPostsPage(dbCtx, {
+        tag: activeTag,
+        cursor,
+        query: filter.q || undefined,
+        fromDate: filter.from || undefined,
+        toDate: filter.to || undefined,
+        timeZone: settings.timezone,
+        sort: filter.sort,
+        includeFollowersOnly: isAdmin,
+      }),
+      isAdmin && !isPartial
+        ? getUnreadFollowCount(dbCtx, settings.followersLastSeenAt)
+        : Promise.resolve(0),
+    ]);
     const returnTo = getCurrentRelativeUrl(c);
 
     if (isPartial) {
@@ -147,6 +154,7 @@ export function registerPublicRoutes(
         returnTo={returnTo}
         isAdmin={isAdmin}
         csrfToken={session?.csrfToken}
+        followBadgeCount={followBadgeCount}
       />,
     );
   };
@@ -189,9 +197,12 @@ export function registerPublicRoutes(
     if (isAdmin) {
       c.header("Cache-Control", "private, no-store");
     }
-    const thread = await getThreadForPost(dbCtx, postId, {
-      includeFollowersOnly: isAdmin,
-    });
+    const [thread, followBadgeCount] = await Promise.all([
+      getThreadForPost(dbCtx, postId, {
+        includeFollowersOnly: isAdmin,
+      }),
+      isAdmin ? getUnreadFollowCount(dbCtx, settings.followersLastSeenAt) : Promise.resolve(0),
+    ]);
     if (thread.length === 0) {
       return c.notFound();
     }
@@ -206,6 +217,7 @@ export function registerPublicRoutes(
         returnTo={getCurrentRelativeUrl(c)}
         isAdmin={isAdmin}
         csrfToken={session?.csrfToken}
+        followBadgeCount={followBadgeCount}
       />,
     );
   });
@@ -217,8 +229,10 @@ export function registerPublicRoutes(
       dbCtx.db.select().from(actor).limit(1),
       getAdminSession(c, dbCtx),
     ]);
+    let followBadgeCount = 0;
     if (session) {
       c.header("Cache-Control", "private, no-store");
+      followBadgeCount = await getUnreadFollowCount(dbCtx, settings.followersLastSeenAt);
     }
     const t = getMessages(settings.locale);
     const html = renderMarkdownToSafeHtml(settings.aboutMarkdown, config.APP_ORIGIN);
@@ -231,6 +245,7 @@ export function registerPublicRoutes(
         actorRow={actorRow ?? null}
         origin={config.APP_ORIGIN}
         isAdmin={Boolean(session)}
+        followBadgeCount={followBadgeCount}
       />,
     );
   });
@@ -241,8 +256,10 @@ export function registerPublicRoutes(
       dbCtx.db.select().from(actor).limit(1),
       getAdminSession(c, dbCtx),
     ]);
+    let followBadgeCount = 0;
     if (session) {
       c.header("Cache-Control", "private, no-store");
+      followBadgeCount = await getUnreadFollowCount(dbCtx, settings.followersLastSeenAt);
     }
     const t = getMessages(settings.locale);
     const html = renderMarkdownToSafeHtml(settings.privacyMarkdown, config.APP_ORIGIN);
@@ -255,6 +272,7 @@ export function registerPublicRoutes(
         actorRow={actorRow ?? null}
         origin={config.APP_ORIGIN}
         isAdmin={Boolean(session)}
+        followBadgeCount={followBadgeCount}
       />,
     );
   });

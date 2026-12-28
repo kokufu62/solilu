@@ -158,6 +158,7 @@ export function AdminComposePage({
   returnTo = "/",
   csrfToken,
   flashMessage,
+  followBadgeCount = 0,
 }: {
   settings: SiteSettingsRow;
   actorRow: ActorRow;
@@ -166,6 +167,7 @@ export function AdminComposePage({
   returnTo?: string;
   csrfToken: string;
   flashMessage?: string;
+  followBadgeCount?: number;
 }) {
   const t = getMessages(settings.locale);
   const initialVisibility = replyTarget
@@ -181,6 +183,7 @@ export function AdminComposePage({
       isAdmin
       includeAdminScript
       activeNav="compose"
+      followBadgeCount={followBadgeCount}
     >
       <div class="mb-2.5">
         <a
@@ -386,11 +389,14 @@ export function AdminSettingsPage({
   followerStats,
   followerList = [],
   pendingRequests = [],
+  newFollowerCount = 0,
+  newFollowerActorUris = [],
   blocked,
   blockedActorList = [],
   registeredPasskeys,
   csrfToken,
   flashMessage,
+  followBadgeCount = 0,
 }: {
   settings: SiteSettingsRow;
   actorRow: ActorRow;
@@ -398,11 +404,14 @@ export function AdminSettingsPage({
   followerStats: { active: number; dead: number; pending?: number };
   followerList?: FollowerRow[];
   pendingRequests?: FollowRequestRow[];
+  newFollowerCount?: number;
+  newFollowerActorUris?: string[];
   blocked: BlockedDomainRow[];
   blockedActorList?: BlockedActorRow[];
   registeredPasskeys: PasskeyRow[];
   csrfToken: string;
   flashMessage?: string;
+  followBadgeCount?: number;
 }) {
   const currentLocale = normalizeLocale(settings.locale);
   const currentTimezone = normalizeTimezone(settings.timezone);
@@ -412,6 +421,7 @@ export function AdminSettingsPage({
     : [currentTimezone, ...COMMON_TIMEZONES];
   const pendingCount = followerStats.pending ?? pendingRequests.length;
   const totalFollowers = followerStats.active + followerStats.dead;
+  const newFollowerSet = new Set(newFollowerActorUris);
   const openAdvanced = Boolean(
     flashMessage &&
       (flashMessage.includes("Passkey") ||
@@ -433,6 +443,7 @@ export function AdminSettingsPage({
       isAdmin
       includeAdminScript
       activeNav="admin"
+      followBadgeCount={followBadgeCount}
     >
       <div data-ajax-nav-scope="replace">
       <div class="mb-3 flex items-center justify-between gap-2">
@@ -465,7 +476,27 @@ export function AdminSettingsPage({
 
       {/* Followers summary, follow policy, pending requests & private operator follower list (no remote avatars) */}
       <section class="mb-3.5 rounded-xl border border-green-200/80 bg-white p-3.5 shadow-xs">
-        <h2 class="text-xs font-bold text-stone-600">{t.followersHeading}</h2>
+        <div class="flex flex-wrap items-center gap-2">
+          <h2 class="text-xs font-bold text-stone-600">{t.followersHeading}</h2>
+          {newFollowerCount > 0 && (
+            <span
+              data-new-followers-badge
+              class="inline-flex items-center rounded-full bg-green-100 px-2 py-0.5 text-[10.5px] font-semibold leading-none text-green-800"
+            >
+              {t.newFollowersBadge(newFollowerCount)}
+            </span>
+          )}
+          {pendingCount > 0 && (
+            <span
+              data-pending-followers-badge
+              aria-label={`${t.followersPending} ${pendingCount}`}
+              title={`${t.followersPending} ${pendingCount}`}
+              class="inline-flex min-w-5 items-center justify-center rounded-full bg-green-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white tabular-nums"
+            >
+              {pendingCount > 99 ? "99+" : pendingCount}
+            </span>
+          )}
+        </div>
         <div
           class={`mt-2 grid gap-2 text-center ${
             pendingCount > 0 || actorRow.followPolicy === "manual" ? "grid-cols-3" : "grid-cols-2"
@@ -591,7 +622,7 @@ export function AdminSettingsPage({
         )}
 
         {/* Collapsible operator-only follower list (text-only, strictly no remote avatar images) */}
-        <details class="mt-3 border-t border-green-100 pt-2.5">
+        <details open={newFollowerCount > 0} class="mt-3 border-t border-green-100 pt-2.5">
           <summary class="cursor-pointer select-none text-[11px] font-medium text-stone-500 hover:text-green-800">
             {t.followersListToggle(totalFollowers)}
           </summary>
@@ -601,6 +632,7 @@ export function AdminSettingsPage({
             <ul class="mt-2 divide-y divide-green-100 text-xs">
               {followerList.map((f) => {
                 const href = safeExternalActorHref(f.actorUri);
+                const isNew = newFollowerSet.has(f.actorUri);
                 return (
                   <li
                     key={f.actorUri}
@@ -619,6 +651,14 @@ export function AdminSettingsPage({
                       ) : (
                         <span class="truncate font-mono text-[11px] text-stone-700">
                           {formatActorDisplay(f.actorUri)}
+                        </span>
+                      )}
+                      {isNew && (
+                        <span
+                          data-new-follower-tag
+                          class="shrink-0 rounded-full bg-green-500 px-1.5 py-0.5 text-[9.5px] font-bold leading-none text-white"
+                        >
+                          {t.newFollowerTag}
                         </span>
                       )}
                       {f.isDead && (
@@ -1250,6 +1290,7 @@ export function AdminEditPostPage({
   post,
   returnTo = "/",
   csrfToken,
+  followBadgeCount = 0,
 }: {
   settings: SiteSettingsRow;
   actorRow?: ActorRow | null;
@@ -1257,6 +1298,7 @@ export function AdminEditPostPage({
   post: PostWithAttachments;
   returnTo?: string;
   csrfToken: string;
+  followBadgeCount?: number;
 }) {
   const t = getMessages(settings.locale);
   return (
@@ -1268,6 +1310,7 @@ export function AdminEditPostPage({
       isAdmin
       includeAdminScript
       activeNav="compose"
+      followBadgeCount={followBadgeCount}
     >
       <div class="mb-2.5">
         <a
