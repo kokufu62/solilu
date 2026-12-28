@@ -239,7 +239,7 @@ export function Layout({
                   <span
                     data-admin-nav-badge
                     aria-label={t.followNotificationsAriaLabel(unreadFollowBadge)}
-                    class="ml-auto inline-flex min-w-5 items-center justify-center rounded-full bg-red-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white tabular-nums"
+                    class="ml-auto inline-flex min-w-5 items-center justify-center rounded-full bg-green-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white tabular-nums"
                   >
                     {unreadFollowBadgeLabel}
                   </span>
@@ -398,7 +398,7 @@ export function Layout({
                 <span
                   data-menu-badge
                   aria-hidden="true"
-                  class="pointer-events-none absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-white"
+                  class="pointer-events-none absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-green-500 ring-2 ring-white"
                 />
               )}
             </button>
