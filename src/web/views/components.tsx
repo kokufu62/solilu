@@ -418,7 +418,10 @@ export function PostCard({
               </svg>
             </summary>
 
-            <div class="absolute right-0 bottom-full z-20 mb-1.5 w-36 overflow-hidden rounded-xl border border-green-200 bg-white py-1 text-xs shadow-lg">
+            <div
+              data-post-menu-panel
+              class="absolute right-0 bottom-full z-[35] mb-1.5 w-36 max-w-[calc(100vw-1rem)] overflow-hidden rounded-xl border border-green-200 bg-white py-1 text-xs shadow-lg"
+            >
               <a
                 href={`/posts/${post.id}`}
                 class="flex items-center gap-2 whitespace-nowrap px-3 py-2 text-stone-700 hover:bg-green-50 hover:text-green-900"
