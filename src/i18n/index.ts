@@ -272,6 +272,9 @@ export interface Messages {
   adminHeading: string;
   logout: string;
   followersHeading: string;
+  followNotificationsAriaLabel: (count: number) => string;
+  newFollowersBadge: (count: number) => string;
+  newFollowerTag: string;
   followersActive: string;
   followersDead: string;
   followersPending: string;
@@ -472,6 +475,9 @@ const JA_MESSAGES: Messages = {
   adminHeading: "管理・設定",
   logout: "ログアウト",
   followersHeading: "フォロワー",
+  followNotificationsAriaLabel: (count) => `フォロー通知 ${count} 件`,
+  newFollowersBadge: (count) => `新着 ${count}`,
+  newFollowerTag: "NEW",
   followersActive: "アクティブ",
   followersDead: "停止",
   followersPending: "承認待ち",
@@ -680,6 +686,10 @@ const EN_MESSAGES: Messages = {
   adminHeading: "Settings",
   logout: "Sign out",
   followersHeading: "Followers",
+  followNotificationsAriaLabel: (count) =>
+    count === 1 ? "1 follow notification" : `${count} follow notifications`,
+  newFollowersBadge: (count) => `${count} new`,
+  newFollowerTag: "NEW",
   followersActive: "Active",
   followersDead: "Inactive",
   followersPending: "Pending",

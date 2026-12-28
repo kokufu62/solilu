@@ -1,0 +1,2 @@
+ALTER TABLE "site_settings" ADD COLUMN "followers_last_seen_at" timestamp with time zone DEFAULT now() NOT NULL;--> statement-breakpoint
+CREATE INDEX "followers_followed_at_idx" ON "followers" USING btree ("followed_at");
