@@ -3,6 +3,7 @@ import type { Child } from "hono/jsx";
 import type { ActorRow, SiteSettingsRow } from "../../db/schema.js";
 import { getMessages, normalizeLocale } from "../../i18n/index.js";
 import { APP_VERSION } from "../../version.js";
+import { assetUrl } from "../assets.js";
 import { FollowModal, ProfileCard } from "./components.js";
 
 export type ActiveNav = "timeline" | "compose" | "admin" | "about" | "privacy" | "other";
@@ -49,9 +50,9 @@ export function Layout({
       ? settings.colorMode
       : "system";
   const hasCustomIcon = Boolean(settings.siteIconUrl);
-  const brandIconUrl = settings.siteIconUrl || "/icons/solilu-mark.svg?v=39";
+  const brandIconUrl = settings.siteIconUrl || assetUrl("/icons/solilu-mark.svg");
   const appleTouchIconUrl =
-    settings.siteAppIconUrl || settings.siteIconUrl || "/icons/icon-192.png?v=39";
+    settings.siteAppIconUrl || settings.siteIconUrl || assetUrl("/icons/icon-192.png");
   const showFab = isAdmin && activeNav !== "compose";
   const hasAdvancedFilter = Boolean(filter.from || filter.to || filter.sort === "asc");
   const hasAnyFilter = Boolean(filter.q || hasAdvancedFilter);
@@ -314,7 +315,7 @@ export function Layout({
           title={`${settings.siteName} RSS Feed`}
           href="/rss.xml"
         />
-        <link rel="stylesheet" href="/styles.css?v=39" />
+        <link rel="stylesheet" href={assetUrl("/styles.css")} />
       </head>
       <body class="min-h-screen flex flex-col">
         {/* Mobile/Tablet sticky header with hamburger button on the right */}
@@ -426,8 +427,8 @@ export function Layout({
           />
         </dialog>
 
-        <script src="/assets/public-client.js?v=39" defer />
-        {includeAdminScript && <script src="/assets/admin-client.js?v=39" defer />}
+        <script src={assetUrl("/assets/public-client.js")} defer />
+        {includeAdminScript && <script src={assetUrl("/assets/admin-client.js")} defer />}
       </body>
     </html>
     </>

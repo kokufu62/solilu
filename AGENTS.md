@@ -109,10 +109,7 @@ pnpm run test            # Vitest 全テスト実行（DATABASE_URL="memory" を
 ### クライアントアセット & キャッシュバージョン規約
 
 - **esbuild フォーマット**: `package.json` の `build:client` はグローバル変数衝突を防ぐため `--format=iife` を維持する。
-- **キャッシュバスター更新**: CSS（`src/web/styles/input.css`）、クライアント JS（`src/web/client/*.ts`）、またはアイコンを変更したら、**必ず以下 3 箇所のバージョン番号（`?v=XX` / `CACHE_VERSION`）を揃えてインクリメントする**:
-  1. `src/web/views/layout.tsx`
-  2. `src/web/views/admin-pages.tsx`
-  3. `public/sw.js`
+- **キャッシュバスター自動生成**: 静的アセット（CSS・クライアント JS・デフォルトアイコン）の `?v=<hash>` と `GET /sw.js` の `CACHE_VERSION` / `APP_SHELL_URLS` は、`src/web/assets.ts` が `public/` 配下の実ファイル内容（SHA-256 先頭 8 桁）から自動計算して注入する。手動のバージョン番号更新は不要。新しいプリキャッシュ対象や `/assets/*`・`/icons/*` 配下のアセットを追加する場合のみ `src/web/assets.ts` の `APP_SHELL_ASSET_PATHS` / `CACHE_VERSION_ASSET_PATHS` を更新する。
 
 ### DB スキーマ変更とローカル PGlite の注意点
 
