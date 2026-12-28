@@ -67,12 +67,30 @@ interface SoliluWindow extends Window {
   __soliluSubmitSpinnerInit?: boolean;
 }
 
+let bundlePageshowInit = false;
+
 /**
  * Attaches a single global POST form submit listener to show a loading spinner
  * on the clicked submit button and prevent accidental duplicate submissions.
- * Safe to call from multiple bundles (guarded via window flag).
+ * Safe to call from multiple bundles (each bundle still registers bfcache cleanup
+ * for its own activeButtons Set).
  */
 export function initPostFormLoadingSpinners(): void {
+  if (!bundlePageshowInit) {
+    bundlePageshowInit = true;
+    // Restore button labels & submission guards if user navigates back via bfcache
+    window.addEventListener("pageshow", () => {
+      for (const btn of Array.from(activeButtons)) {
+        setButtonLoading(btn, false);
+      }
+      document
+        .querySelectorAll<HTMLFormElement>('form[data-solilu-submitting="1"]')
+        .forEach((form) => {
+          delete form.dataset.soliluSubmitting;
+        });
+    });
+  }
+
   const win = window as SoliluWindow;
   if (win.__soliluSubmitSpinnerInit) return;
   win.__soliluSubmitSpinnerInit = true;
@@ -98,17 +116,5 @@ export function initPostFormLoadingSpinners(): void {
       // Keep native button enabled so `formaction` / `name` / `value` are preserved by the browser
       setButtonLoading(submitter, true, { disableButton: false });
     }
-  });
-
-  // Restore button labels & submission guards if user navigates back via bfcache
-  window.addEventListener("pageshow", () => {
-    for (const btn of Array.from(activeButtons)) {
-      setButtonLoading(btn, false);
-    }
-    document
-      .querySelectorAll<HTMLFormElement>('form[data-solilu-submitting="1"]')
-      .forEach((form) => {
-        delete form.dataset.soliluSubmitting;
-      });
   });
 }
