@@ -198,6 +198,73 @@ const cwEl = document.getElementById("composer-cw") as HTMLInputElement | null;
 const draftStatusEl = document.getElementById("draft-save-status");
 const offlineBannerEl = document.getElementById("offline-draft-banner");
 const publishBtn = document.getElementById("btn-publish-post") as HTMLButtonElement | null;
+const lengthWarningEl = document.getElementById("composer-length-warning");
+
+const maxContentLength = Number(contentEl?.dataset.maxLength) || 30_000;
+const LENGTH_COUNTER_THRESHOLD = Math.max(0, maxContentLength - 2_000);
+const isContentOverLimit = (): boolean =>
+  Boolean(contentEl && contentEl.value.length > maxContentLength);
+let isUploadingVideos = false;
+
+const contentForm = contentEl?.closest("form") as HTMLFormElement | null;
+const contentSubmitBtn =
+  publishBtn ?? contentForm?.querySelector<HTMLButtonElement>('button[type="submit"]') ?? null;
+
+const syncContentSubmitDisabled = () => {
+  if (!contentSubmitBtn) return;
+  const offlineBlocked = Boolean(composerForm) && !navigator.onLine;
+  contentSubmitBtn.disabled = offlineBlocked || isContentOverLimit() || isUploadingVideos;
+};
+
+const updateContentLengthUi = () => {
+  if (!contentEl) return;
+  const len = contentEl.value.length;
+  const over = len - maxContentLength;
+  const isOver = over > 0;
+
+  contentEl.setAttribute("aria-invalid", isOver ? "true" : "false");
+  contentEl.classList.toggle("border-red-400", isOver);
+  contentEl.classList.toggle("focus:border-red-500", isOver);
+  contentEl.classList.toggle("focus:ring-red-200", isOver);
+  contentEl.classList.toggle("border-green-200", !isOver);
+  contentEl.classList.toggle("focus:border-green-500", !isOver);
+  contentEl.classList.toggle("focus:ring-green-200", !isOver);
+
+  if (lengthWarningEl) {
+    if (isOver) {
+      lengthWarningEl.textContent = cm.postLengthExceeded(len, maxContentLength, over);
+      lengthWarningEl.classList.remove("hidden", "text-stone-400");
+      lengthWarningEl.classList.add("text-red-600");
+    } else if (len >= LENGTH_COUNTER_THRESHOLD) {
+      lengthWarningEl.textContent = cm.postLengthCounter(len, maxContentLength);
+      lengthWarningEl.classList.remove("hidden", "text-red-600");
+      lengthWarningEl.classList.add("text-stone-400");
+    } else {
+      lengthWarningEl.textContent = "";
+      lengthWarningEl.classList.add("hidden");
+      lengthWarningEl.classList.remove("text-red-600", "text-stone-400");
+    }
+  }
+
+  syncContentSubmitDisabled();
+};
+
+if (contentEl) {
+  updateContentLengthUi();
+  contentEl.addEventListener("input", updateContentLengthUi);
+  window.addEventListener("pageshow", () => {
+    isUploadingVideos = false;
+    contentEl.readOnly = false;
+    updateContentLengthUi();
+  });
+  contentForm?.addEventListener("submit", (event) => {
+    if (isContentOverLimit()) {
+      event.preventDefault();
+      updateContentLengthUi();
+      contentEl.focus();
+    }
+  });
+}
 
 if (composerForm && contentEl && cwEl) {
   const replyInput = composerForm.querySelector<HTMLInputElement>(
@@ -207,7 +274,7 @@ if (composerForm && contentEl && cwEl) {
 
   const updateOnlineUi = () => {
     const offline = !navigator.onLine;
-    if (publishBtn) publishBtn.disabled = offline;
+    syncContentSubmitDisabled();
     if (offlineBannerEl) {
       if (offline) {
         offlineBannerEl.textContent = cm.offlineBanner;
@@ -450,7 +517,6 @@ function xhrUploadWithProgress(
 
 if (imageInput && addImagesBtn && previewList) {
   const selectedItems: SelectedMediaItem[] = [];
-  let isUploadingVideos = false;
 
   const syncFileInput = (imagesOnly = false) => {
     const dt = new DataTransfer();
@@ -676,6 +742,10 @@ if (imageInput && addImagesBtn && previewList) {
   // and submit encrypted media tokens alongside any images & post text
   if (composerForm) {
     composerForm.addEventListener("submit", async (event) => {
+      if (event.defaultPrevented || isContentOverLimit()) {
+        event.preventDefault();
+        return;
+      }
       const videoItems = selectedItems.filter((item) => item.kind === "video");
       if (videoItems.length === 0) {
         return; // Standard form submit for text-only or image-only posts
@@ -685,6 +755,7 @@ if (imageInput && addImagesBtn && previewList) {
       if (isUploadingVideos) return;
       isUploadingVideos = true;
       hideWarning();
+      if (contentEl) contentEl.readOnly = true;
       if (publishBtn) setButtonLoading(publishBtn, true, { disableButton: true });
       addImagesBtn.disabled = true;
       addImagesBtn.classList.add("opacity-50");
@@ -833,10 +904,21 @@ if (imageInput && addImagesBtn && previewList) {
           composerForm.append(tokenInput, altHidden);
         }
 
+        if (isContentOverLimit()) {
+          throw new Error(
+            cm.postLengthExceeded(
+              contentEl?.value.length ?? 0,
+              maxContentLength,
+              (contentEl?.value.length ?? 0) - maxContentLength,
+            ),
+          );
+        }
+
         setProgress(cm.publishingPost, 100);
         composerForm.submit();
       } catch (err) {
         isUploadingVideos = false;
+        if (contentEl) contentEl.readOnly = false;
         syncFileInput(false);
         setProgress(null);
         showWarning(
@@ -845,7 +927,7 @@ if (imageInput && addImagesBtn && previewList) {
         );
         if (publishBtn) {
           setButtonLoading(publishBtn, false);
-          publishBtn.disabled = !navigator.onLine;
+          syncContentSubmitDisabled();
         }
         addImagesBtn.disabled = selectedItems.length >= MAX_MEDIA;
         addImagesBtn.classList.toggle("opacity-50", addImagesBtn.disabled);

@@ -166,6 +166,22 @@ document.addEventListener("click", async (event) => {
     return;
   }
 
+  const expandPostBtn = target.closest<HTMLButtonElement>("[data-collapsible-expand]");
+  if (expandPostBtn) {
+    const container = expandPostBtn.closest<HTMLElement>("[data-collapsible-post]");
+    if (container) {
+      container.dataset.collapsibleExpanded = "1";
+      container
+        .querySelector<HTMLElement>("[data-collapsible-body]")
+        ?.classList.remove("solilu-post-collapsed");
+      container.querySelector<HTMLElement>("[data-collapsible-fade]")?.classList.add("hidden");
+      expandPostBtn.setAttribute("aria-expanded", "true");
+      expandPostBtn.classList.add("hidden");
+      expandPostBtn.classList.remove("flex");
+    }
+    return;
+  }
+
   const lightboxBtn = target.closest<HTMLElement>("[data-lightbox-src]");
   if (lightboxBtn) {
     const src = lightboxBtn.dataset.lightboxSrc ?? "";
@@ -364,6 +380,74 @@ if (mobileHeader) {
   });
 }
 
+// Long-post auto-collapsing on timelines: when text exceeds ~15 lines (21rem),
+// collapse text + media together to ~5 lines (7.5rem) with a fade overlay.
+const COLLAPSE_TRIGGER_HEIGHT_REM = 21;
+
+function initCollapsiblePosts(targets: ParentNode | Element[] = document): void {
+  const containers: HTMLElement[] = [];
+  if (Array.isArray(targets)) {
+    for (const el of targets) {
+      if (el instanceof HTMLElement && el.matches('[data-collapsible-post]:not([data-collapsible-expanded="1"])')) {
+        containers.push(el);
+      }
+      el.querySelectorAll<HTMLElement>(
+        '[data-collapsible-post]:not([data-collapsible-expanded="1"])',
+      ).forEach((c) => containers.push(c));
+    }
+  } else {
+    targets
+      .querySelectorAll<HTMLElement>(
+        '[data-collapsible-post]:not([data-collapsible-expanded="1"])',
+      )
+      .forEach((c) => containers.push(c));
+  }
+  if (containers.length === 0) return;
+
+  const remPx = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  const triggerThresholdPx = COLLAPSE_TRIGGER_HEIGHT_REM * remPx;
+
+  // Separate DOM reads and writes to avoid forced synchronous reflow per card
+  const updates: Array<{
+    bodyEl: HTMLElement;
+    fadeEl: HTMLElement;
+    expandBtn: HTMLButtonElement;
+    shouldCollapse: boolean;
+  }> = [];
+
+  for (const container of containers) {
+    const bodyEl = container.querySelector<HTMLElement>("[data-collapsible-body]");
+    const proseEl = container.querySelector<HTMLElement>("[data-collapsible-prose]");
+    const fadeEl = container.querySelector<HTMLElement>("[data-collapsible-fade]");
+    const expandBtn = container.querySelector<HTMLButtonElement>("[data-collapsible-expand]");
+    if (!bodyEl || !proseEl || !fadeEl || !expandBtn) continue;
+
+    updates.push({
+      bodyEl,
+      fadeEl,
+      expandBtn,
+      shouldCollapse: proseEl.scrollHeight > triggerThresholdPx,
+    });
+  }
+
+  for (const { bodyEl, fadeEl, expandBtn, shouldCollapse } of updates) {
+    bodyEl.classList.toggle("solilu-post-collapsed", shouldCollapse);
+    fadeEl.classList.toggle("hidden", !shouldCollapse);
+    expandBtn.classList.toggle("hidden", !shouldCollapse);
+    expandBtn.classList.toggle("flex", shouldCollapse);
+    expandBtn.setAttribute("aria-expanded", shouldCollapse ? "false" : "true");
+  }
+}
+
+initCollapsiblePosts(document);
+document.fonts?.ready.then(() => initCollapsiblePosts(document));
+
+let collapseResizeTimer: number | undefined;
+window.addEventListener("resize", () => {
+  window.clearTimeout(collapseResizeTimer);
+  collapseResizeTimer = window.setTimeout(() => initCollapsiblePosts(document), 150);
+});
+
 // Cursor-based infinite scroll for timeline (with click fallback on #btn-load-more)
 const timelineList = document.getElementById("solilu-timeline-list");
 const loadMoreWrap = document.getElementById("solilu-load-more-wrap");
@@ -405,7 +489,9 @@ if (timelineList && loadMoreWrap && loadMoreBtn) {
       if (data.html) {
         const tpl = document.createElement("template");
         tpl.innerHTML = data.html;
+        const appendedElements = Array.from(tpl.content.children);
         timelineList.append(tpl.content);
+        initCollapsiblePosts(appendedElements);
       }
 
       if (data.nextCursor) {

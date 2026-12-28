@@ -107,7 +107,7 @@ export function createAppFederation(
   if (options.queue) {
     queue = options.queue;
   } else if (config.QUEUE_BACKEND === "cloud-tasks") {
-    queue = createCloudTasksQueueFromConfig(config);
+    queue = createCloudTasksQueueFromConfig(config, dbCtx.kv);
   } else {
     localQueue = new LocalDevMessageQueue({
       autoProcess: options.autoProcessLocalQueue ?? true,

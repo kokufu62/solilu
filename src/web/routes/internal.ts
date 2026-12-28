@@ -1,10 +1,14 @@
-import type { Message } from "@fedify/fedify";
+import type { KvKey, Message } from "@fedify/fedify";
 import type { Hono } from "hono";
 import type { AppFederation } from "../../ap/federation.js";
 import type { AppConfig } from "../../config.js";
 import type { DatabaseContext } from "../../db/index.js";
 import { actor } from "../../db/schema.js";
-import { verifyCloudTasksOidcRequest } from "../../queue/cloud-tasks.js";
+import {
+  getTaskPayloadKvKey,
+  isOffloadedTaskPayloadRef,
+  verifyCloudTasksOidcRequest,
+} from "../../queue/cloud-tasks.js";
 import { recordDeliverySuccess } from "../../queue/delivery.js";
 
 function isDeleteActivityMessage(message: unknown): boolean {
@@ -48,23 +52,50 @@ export function registerInternalRoutes(
       return c.json({ error: "Forbidden" }, 403);
     }
 
-    let message: Message;
+    let rawBody: unknown;
     try {
-      message = (await c.req.json()) as Message;
+      rawBody = await c.req.json();
     } catch {
       return c.json({ error: "Invalid JSON payload" }, 400);
+    }
+
+    let message: Message;
+    let offloadedKvKey: KvKey | null = null;
+    const hasOffloadEnvelopeKey =
+      rawBody !== null &&
+      typeof rawBody === "object" &&
+      !Array.isArray(rawBody) &&
+      Object.prototype.hasOwnProperty.call(rawBody, "__soliluTaskPayloadRef");
+
+    if (hasOffloadEnvelopeKey) {
+      if (!isOffloadedTaskPayloadRef(rawBody)) {
+        return c.json({ error: "Invalid offloaded task payload reference" }, 400);
+      }
+      offloadedKvKey = getTaskPayloadKvKey(rawBody.__soliluTaskPayloadRef);
+      const stored = await dbCtx.kv.get<Message>(offloadedKvKey);
+      if (!stored) {
+        return c.json({ ok: true, dropped: "expired_payload" }, 200);
+      }
+      message = stored;
+    } else {
+      message = rawBody as Message;
     }
 
     // Respect two-phase decommission state: drop stale queued tasks with 200 OK so Cloud Tasks stops retrying
     const [actorRow] = await dbCtx.db.select({ state: actor.state }).from(actor).limit(1);
     if (actorRow?.state === "tombstoned") {
+      if (offloadedKvKey) await dbCtx.kv.delete(offloadedKvKey).catch(() => {});
       return c.json({ ok: true, dropped: "tombstoned" }, 200);
     }
     if (actorRow?.state === "deleting" && !isDeleteActivityMessage(message)) {
+      if (offloadedKvKey) await dbCtx.kv.delete(offloadedKvKey).catch(() => {});
       return c.json({ ok: true, dropped: "deleting" }, 200);
     }
 
     await federation.processQueuedTask({ dbCtx, config }, message);
+    if (offloadedKvKey) {
+      await dbCtx.kv.delete(offloadedKvKey).catch(() => {});
+    }
 
     const outboxInbox = getOutboxInboxUrl(message);
     if (outboxInbox) {
