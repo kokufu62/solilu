@@ -313,6 +313,7 @@ export interface Messages {
   serverIcon: string;
   appIcon: string;
   resetToDefault: string;
+  expandCwByDefaultLabel: string;
   showSensitiveWithoutCwLabel: string;
   legalHeading: string;
   aboutMarkdownLabel: string;
@@ -521,7 +522,8 @@ const JA_MESSAGES: Messages = {
   serverIcon: "サーバーアイコン（透過推奨）",
   appIcon: "アプリアイコン（PWA 用）",
   resetToDefault: "デフォルトに戻す",
-  showSensitiveWithoutCwLabel: "CW 未入力かつセンシティブ ON の投稿は本文をそのまま表示",
+  expandCwByDefaultLabel: "CW を開いて表示",
+  showSensitiveWithoutCwLabel: "センシティブを開いて表示",
   legalHeading: "規約・ポリシー",
   aboutMarkdownLabel: "このサイトについて (Markdown)",
   privacyMarkdownLabel: "プライバシーポリシー (Markdown)",
@@ -728,7 +730,8 @@ const EN_MESSAGES: Messages = {
   serverIcon: "Server icon (transparent)",
   appIcon: "App icon (PWA)",
   resetToDefault: "Reset to default",
-  showSensitiveWithoutCwLabel: "Show post body directly when CW is empty and Sensitive is ON",
+  expandCwByDefaultLabel: "Show CW posts expanded",
+  showSensitiveWithoutCwLabel: "Show sensitive posts expanded",
   legalHeading: "About & Privacy",
   aboutMarkdownLabel: "About this site (Markdown)",
   privacyMarkdownLabel: "Privacy policy (Markdown)",

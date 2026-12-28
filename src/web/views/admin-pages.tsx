@@ -932,16 +932,28 @@ export function AdminSettingsPage({
               </div>
             </div>
           </div>
-          <label class="flex items-start gap-2 text-xs text-stone-700">
-            <input
-              type="checkbox"
-              name="show_sensitive_without_cw"
-              value="1"
-              checked={settings.showSensitiveWithoutCw}
-              class="mt-0.5 shrink-0 accent-green-600"
-            />
-            <span>{t.showSensitiveWithoutCwLabel}</span>
-          </label>
+          <div class="space-y-1.5">
+            <label class="flex items-start gap-2 text-xs text-stone-700">
+              <input
+                type="checkbox"
+                name="expand_cw_by_default"
+                value="1"
+                checked={settings.expandCwByDefault}
+                class="mt-0.5 shrink-0 accent-green-600"
+              />
+              <span>{t.expandCwByDefaultLabel}</span>
+            </label>
+            <label class="flex items-start gap-2 text-xs text-stone-700">
+              <input
+                type="checkbox"
+                name="show_sensitive_without_cw"
+                value="1"
+                checked={settings.showSensitiveWithoutCw}
+                class="mt-0.5 shrink-0 accent-green-600"
+              />
+              <span>{t.showSensitiveWithoutCwLabel}</span>
+            </label>
+          </div>
           <button
             type="submit"
             class="rounded-xl bg-green-500 px-4 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-green-600"
