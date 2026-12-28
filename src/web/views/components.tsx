@@ -197,6 +197,7 @@ export function PostCard({
   returnTo = "/",
   highlight = false,
   showThreadConnector = false,
+  expandCwByDefault = false,
   showSensitiveWithoutCw = false,
   collapseLongPost = false,
 }: {
@@ -210,14 +211,14 @@ export function PostCard({
   returnTo?: string;
   highlight?: boolean;
   showThreadConnector?: boolean;
+  expandCwByDefault?: boolean;
   showSensitiveWithoutCw?: boolean;
   collapseLongPost?: boolean;
 }) {
   const safeLocale = normalizeLocale(locale);
   const t = getMessages(safeLocale);
   const hasCwText = Boolean(post.cwSummary && post.cwSummary.trim().length > 0);
-  const shouldFold = hasCwText || (post.isSensitive && !showSensitiveWithoutCw);
-  const shouldCollapseLongPost = collapseLongPost && !shouldFold;
+  const isSensitiveOnly = !hasCwText && post.isSensitive;
   const cwLabel = hasCwText ? post.cwSummary!.trim() : "CW";
   let imageCount = 0;
   let videoCount = 0;
@@ -297,6 +298,107 @@ export function PostCard({
     </div>
   );
 
+  const collapsibleBodyBlock = (
+    <div data-collapsible-post>
+      <div data-collapsible-body class="relative">
+        {bodyBlock}
+        <div
+          data-collapsible-fade
+          aria-hidden="true"
+          class="solilu-post-fade pointer-events-none absolute inset-x-0 bottom-0 z-10 hidden h-12"
+        />
+      </div>
+      <button
+        type="button"
+        data-collapsible-expand
+        aria-expanded="false"
+        class="mt-1.5 hidden w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-green-200/80 bg-green-50/50 px-3 py-1.5 text-xs font-medium text-green-700 transition hover:border-green-300 hover:bg-green-100/70"
+      >
+        <span class="inline-flex items-center gap-1">
+          <svg
+            class="h-3.5 w-3.5 shrink-0"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            aria-hidden="true"
+          >
+            <path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6" />
+          </svg>
+          <span class="solilu-label">{t.showMorePost}</span>
+        </span>
+        {(imageCount > 0 || videoCount > 0) && (
+          <span class="inline-flex items-center gap-1.5 text-[11px] text-stone-500">
+            {imageCount > 0 && (
+              <span
+                class="inline-flex items-center gap-0.5"
+                title={t.attachedImagesCount(imageCount)}
+                aria-label={t.attachedImagesCount(imageCount)}
+              >
+                <svg
+                  class="h-3.5 w-3.5 shrink-0"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  aria-hidden="true"
+                >
+                  <rect x="3" y="5" width="18" height="14" rx="2" />
+                  <circle cx="8.5" cy="10" r="1.5" />
+                  <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    d="m21 16-5-5-4 4-2-2-5 5"
+                  />
+                </svg>
+                <span class="solilu-time tabular-nums">{imageCount}</span>
+              </span>
+            )}
+            {videoCount > 0 && (
+              <span
+                class="inline-flex items-center gap-0.5"
+                title={t.attachedVideosCount(videoCount)}
+                aria-label={t.attachedVideosCount(videoCount)}
+              >
+                <svg
+                  class="h-3.5 w-3.5 shrink-0"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  aria-hidden="true"
+                >
+                  <rect x="3" y="5" width="15" height="14" rx="2" />
+                  <path stroke-linecap="round" stroke-linejoin="round" d="m18 10 4-2.5v9L18 14" />
+                </svg>
+                <span class="solilu-time tabular-nums">{videoCount}</span>
+              </span>
+            )}
+          </span>
+        )}
+      </button>
+    </div>
+  );
+
+  const renderPostContent = () => {
+    const useDetails = hasCwText || (isSensitiveOnly && !showSensitiveWithoutCw);
+    if (useDetails) {
+      const openByDefault = hasCwText && expandCwByDefault;
+      return (
+        <details open={openByDefault}>
+          <summary class="cursor-pointer select-none text-[13px] font-medium text-stone-600 hover:text-green-700">
+            {cwLabel}
+          </summary>
+          <div class="mt-2">
+            {openByDefault && collapseLongPost ? collapsibleBodyBlock : bodyBlock}
+          </div>
+        </details>
+      );
+    }
+
+    return collapseLongPost ? collapsibleBodyBlock : bodyBlock;
+  };
+
   return (
     <article
       class={`relative rounded-xl border px-3.5 pt-3 pb-1.5 shadow-xs transition sm:px-4 sm:pt-3.5 sm:pb-2 ${
@@ -328,96 +430,7 @@ export function PostCard({
         </div>
       )}
 
-      {shouldFold ? (
-        <details>
-          <summary class="cursor-pointer select-none text-[13px] font-medium text-stone-600 hover:text-green-700">
-            {cwLabel}
-          </summary>
-          <div class="mt-2">{bodyBlock}</div>
-        </details>
-      ) : shouldCollapseLongPost ? (
-        <div data-collapsible-post>
-          <div data-collapsible-body class="relative">
-            {bodyBlock}
-            <div
-              data-collapsible-fade
-              aria-hidden="true"
-              class="solilu-post-fade pointer-events-none absolute inset-x-0 bottom-0 z-10 hidden h-12"
-            />
-          </div>
-          <button
-            type="button"
-            data-collapsible-expand
-            aria-expanded="false"
-            class="mt-1.5 hidden w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-green-200/80 bg-green-50/50 px-3 py-1.5 text-xs font-medium text-green-700 transition hover:border-green-300 hover:bg-green-100/70"
-          >
-            <span class="inline-flex items-center gap-1">
-              <svg
-                class="h-3.5 w-3.5 shrink-0"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                aria-hidden="true"
-              >
-                <path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6" />
-              </svg>
-              <span class="solilu-label">{t.showMorePost}</span>
-            </span>
-            {(imageCount > 0 || videoCount > 0) && (
-              <span class="inline-flex items-center gap-1.5 text-[11px] text-stone-500">
-                {imageCount > 0 && (
-                  <span
-                    class="inline-flex items-center gap-0.5"
-                    title={t.attachedImagesCount(imageCount)}
-                    aria-label={t.attachedImagesCount(imageCount)}
-                  >
-                    <svg
-                      class="h-3.5 w-3.5 shrink-0"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2"
-                      aria-hidden="true"
-                    >
-                      <rect x="3" y="5" width="18" height="14" rx="2" />
-                      <circle cx="8.5" cy="10" r="1.5" />
-                      <path
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                        d="m21 16-5-5-4 4-2-2-5 5"
-                      />
-                    </svg>
-                    <span class="solilu-time tabular-nums">{imageCount}</span>
-                  </span>
-                )}
-                {videoCount > 0 && (
-                  <span
-                    class="inline-flex items-center gap-0.5"
-                    title={t.attachedVideosCount(videoCount)}
-                    aria-label={t.attachedVideosCount(videoCount)}
-                  >
-                    <svg
-                      class="h-3.5 w-3.5 shrink-0"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="2"
-                      aria-hidden="true"
-                    >
-                      <rect x="3" y="5" width="15" height="14" rx="2" />
-                      <path stroke-linecap="round" stroke-linejoin="round" d="m18 10 4-2.5v9L18 14" />
-                    </svg>
-                    <span class="solilu-time tabular-nums">{videoCount}</span>
-                  </span>
-                )}
-              </span>
-            )}
-          </button>
-        </div>
-      ) : (
-        bodyBlock
-      )}
+      {renderPostContent()}
 
       {/* Minimal post footer: timestamp + status icons on left, reply icon & menu icon on right */}
       <footer class="mt-2 flex min-h-5 items-center justify-between gap-2 border-t border-green-100/80 pt-1 text-[11px] leading-none text-stone-400">

@@ -148,6 +148,7 @@ export function TimelinePage({
                   isAdmin={isAdmin}
                   csrfToken={csrfToken}
                   returnTo={returnTo}
+                  expandCwByDefault={settings.expandCwByDefault}
                   showSensitiveWithoutCw={settings.showSensitiveWithoutCw}
                   collapseLongPost
                 />
@@ -229,6 +230,7 @@ export function ThreadPage({
             returnTo={threadReturnTo}
             highlight={post.id === focusPostId}
             showThreadConnector={idx < threadPosts.length - 1}
+            expandCwByDefault={settings.expandCwByDefault}
             showSensitiveWithoutCw={settings.showSensitiveWithoutCw}
           />
         ))}

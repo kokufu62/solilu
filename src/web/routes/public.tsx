@@ -36,6 +36,7 @@ export async function getOrDefaultSiteSettings(dbCtx: DatabaseContext): Promise<
     colorMode: "system",
     themeColor: "#22c55e",
     defaultVisibility: "public",
+    expandCwByDefault: false,
     showSensitiveWithoutCw: false,
     contactEmail: "",
     aboutMarkdown: defaultLegal.aboutMarkdown,
@@ -118,6 +119,7 @@ export function registerPublicRoutes(
                   isAdmin={isAdmin}
                   csrfToken={session?.csrfToken}
                   returnTo={returnTo}
+                  expandCwByDefault={settings.expandCwByDefault}
                   showSensitiveWithoutCw={settings.showSensitiveWithoutCw}
                   collapseLongPost
                 />,
