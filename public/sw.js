@@ -64,12 +64,32 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Static app shell assets: Network-First with Cache Fallback so updates appear immediately online
+  // Static app shell assets:
+  // - Content-hashed URLs (?v=<sha256>) are immutable -> Cache-First for instant page transitions
+  //   (only store in cache when server confirms `immutable` so mismatched ?v= never poisons cache)
+  // - Bare URLs without ?v= -> Network-First with Cache Fallback
   if (
     url.pathname === "/styles.css" ||
     url.pathname.startsWith("/assets/") ||
     url.pathname.startsWith("/icons/")
   ) {
+    if (url.searchParams.get("v")) {
+      event.respondWith(
+        caches.match(request).then((cached) => {
+          if (cached) return cached;
+          return fetch(request).then((response) => {
+            const cc = (response.headers.get("cache-control") || "").toLowerCase();
+            if (response.ok && cc.includes("immutable")) {
+              const copy = response.clone();
+              caches.open(APP_SHELL_CACHE).then((cache) => cache.put(request, copy));
+            }
+            return response;
+          });
+        }),
+      );
+      return;
+    }
+
     event.respondWith(
       fetch(request)
         .then((response) => {

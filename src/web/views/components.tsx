@@ -553,6 +553,7 @@ export function PostCard({
                   <form
                     method="post"
                     action={`/admin/posts/${post.id}/delete`}
+                    data-ajax-nav="back"
                     onsubmit={`return confirm(${JSON.stringify(t.confirmDeletePost)})`}
                   >
                     <input type="hidden" name="csrf_token" value={csrfToken} />

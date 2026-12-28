@@ -210,6 +210,7 @@ export function ThreadPage({
       <div class="mb-2.5">
         <a
           href="/"
+          data-smart-back="timeline"
           class="inline-flex items-center gap-1 rounded-full border border-green-200/80 bg-white px-2.5 py-1 text-xs font-medium text-stone-600 hover:border-green-300 hover:text-green-800"
         >
           {t.back}
