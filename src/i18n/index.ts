@@ -213,6 +213,10 @@ export interface Messages {
   noMatchingPosts: string;
   noPostsYet: string;
   loadMore: string;
+  showMorePost: string;
+  attachedImagesCount: (count: number) => string;
+  attachedVideosCount: (count: number) => string;
+  postTooLong: (max: number) => string;
   thread: string;
   copyUrl: string;
   followersOnly: string;
@@ -411,6 +415,10 @@ const JA_MESSAGES: Messages = {
   noMatchingPosts: "一致する投稿はありません",
   noPostsYet: "投稿はまだありません",
   loadMore: "もっと見る",
+  showMorePost: "もっと見る",
+  attachedImagesCount: (count) => `画像 ${count} 件`,
+  attachedVideosCount: (count) => `動画 ${count} 件`,
+  postTooLong: (max) => `本文は ${max.toLocaleString("ja-JP")} 文字以内で入力してください。`,
   thread: "スレッド",
   copyUrl: "URLをコピー",
   followersOnly: "フォロワー限定",
@@ -614,6 +622,10 @@ const EN_MESSAGES: Messages = {
   noMatchingPosts: "No matching posts found",
   noPostsYet: "No posts yet",
   loadMore: "Load more",
+  showMorePost: "Show more",
+  attachedImagesCount: (count) => (count === 1 ? "1 image" : `${count} images`),
+  attachedVideosCount: (count) => (count === 1 ? "1 video" : `${count} videos`),
+  postTooLong: (max) => `Post content must be ${max.toLocaleString("en-US")} characters or fewer.`,
   thread: "Thread",
   copyUrl: "Copy URL",
   followersOnly: "Followers only",

@@ -1,4 +1,4 @@
-import type { PostWithAttachments } from "../../ap/posts.js";
+import { MAX_POST_MARKDOWN_LEN, type PostWithAttachments } from "../../ap/posts.js";
 import type {
   ActorRow,
   BlockedActorRow,
@@ -243,9 +243,17 @@ export function AdminComposePage({
             id="composer-content"
             name="content_markdown"
             rows={5}
+            data-max-length={MAX_POST_MARKDOWN_LEN}
+            aria-describedby="composer-length-warning"
             placeholder={t.contentPlaceholder}
             aria-label={t.contentAriaLabel}
             class="w-full rounded-xl border border-green-200 bg-white px-3 py-2 text-[13.5px] leading-relaxed text-stone-700 placeholder:text-stone-400 focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-200"
+          />
+          <p
+            id="composer-length-warning"
+            role="status"
+            aria-live="polite"
+            class="hidden text-right text-[11px] font-medium tabular-nums"
           />
 
           <FormattingToolbarAndPreview locale={settings.locale} />
@@ -1267,11 +1275,19 @@ export function AdminEditPostPage({
             id="composer-content"
             name="content_markdown"
             rows={5}
+            data-max-length={MAX_POST_MARKDOWN_LEN}
+            aria-describedby="composer-length-warning"
             aria-label={t.contentAriaLabel}
-            class="w-full rounded-xl border border-green-200 px-3 py-2 text-[13.5px] text-stone-700 focus:border-green-500 focus:outline-none"
+            class="w-full rounded-xl border border-green-200 px-3 py-2 text-[13.5px] text-stone-700 focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-200"
           >
             {post.contentMarkdown}
           </textarea>
+          <p
+            id="composer-length-warning"
+            role="status"
+            aria-live="polite"
+            class="hidden text-right text-[11px] font-medium tabular-nums"
+          />
           <FormattingToolbarAndPreview locale={settings.locale} />
           <div class="flex items-center justify-between pt-1">
             <label class="flex items-center gap-1.5 text-xs text-stone-600">
@@ -1286,7 +1302,7 @@ export function AdminEditPostPage({
             </label>
             <button
               type="submit"
-              class="rounded-xl bg-green-500 px-5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-green-600"
+              class="rounded-xl bg-green-500 px-5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-green-600 disabled:opacity-50"
             >
               {t.updateButton}
             </button>

@@ -26,6 +26,8 @@ export interface ClientMessages {
   remoteFollowOffline: string;
   remoteFollowRateLimited: string;
   remoteFollowErrorGeneric: string;
+  postLengthCounter: (len: number, max: number) => string;
+  postLengthExceeded: (len: number, max: number, over: number) => string;
 }
 
 const JA_CLIENT: ClientMessages = {
@@ -57,6 +59,10 @@ const JA_CLIENT: ClientMessages = {
   remoteFollowOffline: "オフラインのためリモートフォローを利用できません",
   remoteFollowRateLimited: "リクエストが多すぎます。少し待ってから再度お試しください",
   remoteFollowErrorGeneric: "リモートフォロー先の取得に失敗しました",
+  postLengthCounter: (len, max) =>
+    `${len.toLocaleString("ja-JP")} / ${max.toLocaleString("ja-JP")} 文字`,
+  postLengthExceeded: (len, max, over) =>
+    `${len.toLocaleString("ja-JP")} / ${max.toLocaleString("ja-JP")} 文字（${over.toLocaleString("ja-JP")} 文字超過しています）`,
 };
 
 const EN_CLIENT: ClientMessages = {
@@ -88,6 +94,10 @@ const EN_CLIENT: ClientMessages = {
   remoteFollowOffline: "Remote follow is unavailable while offline",
   remoteFollowRateLimited: "Too many requests. Please wait a moment and try again",
   remoteFollowErrorGeneric: "Failed to resolve remote follow destination",
+  postLengthCounter: (len, max) =>
+    `${len.toLocaleString("en-US")} / ${max.toLocaleString("en-US")} characters`,
+  postLengthExceeded: (len, max, over) =>
+    `${len.toLocaleString("en-US")} / ${max.toLocaleString("en-US")} characters (${over.toLocaleString("en-US")} over the limit)`,
 };
 
 export function getClientMessages(): ClientMessages {
