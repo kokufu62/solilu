@@ -40,6 +40,7 @@ export function TimelinePage({
   returnTo = "/",
   isAdmin = false,
   csrfToken,
+  followBadgeCount = 0,
 }: {
   settings: SiteSettingsRow;
   actorRow: ActorRow | null;
@@ -51,6 +52,7 @@ export function TimelinePage({
   returnTo?: string;
   isAdmin?: boolean;
   csrfToken?: string;
+  followBadgeCount?: number;
 }) {
   const t = getMessages(settings.locale);
   const basePath = activeTag ? `/tags/${encodeURIComponent(activeTag)}` : "/";
@@ -68,6 +70,7 @@ export function TimelinePage({
       activeNav="timeline"
       filter={filter}
       searchAction={basePath}
+      followBadgeCount={followBadgeCount}
     >
       {!actorRow && (
         <div class="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
@@ -186,6 +189,7 @@ export function ThreadPage({
   returnTo,
   isAdmin = false,
   csrfToken,
+  followBadgeCount = 0,
 }: {
   settings: SiteSettingsRow;
   actorRow: ActorRow;
@@ -195,6 +199,7 @@ export function ThreadPage({
   returnTo?: string;
   isAdmin?: boolean;
   csrfToken?: string;
+  followBadgeCount?: number;
 }) {
   const t = getMessages(settings.locale);
   const threadReturnTo = returnTo ?? `/posts/${focusPostId}`;
@@ -206,6 +211,7 @@ export function ThreadPage({
       origin={origin}
       isAdmin={isAdmin}
       activeNav="timeline"
+      followBadgeCount={followBadgeCount}
     >
       <div class="mb-2.5">
         <a
@@ -248,6 +254,7 @@ export function LegalPage({
   actorRow,
   origin,
   isAdmin = false,
+  followBadgeCount = 0,
 }: {
   kind?: "about" | "privacy";
   title: string;
@@ -256,6 +263,7 @@ export function LegalPage({
   actorRow?: ActorRow | null;
   origin?: string;
   isAdmin?: boolean;
+  followBadgeCount?: number;
 }) {
   return (
     <Layout
@@ -265,6 +273,7 @@ export function LegalPage({
       origin={origin}
       isAdmin={isAdmin}
       activeNav={kind}
+      followBadgeCount={followBadgeCount}
     >
       <article class="rounded-xl border border-green-200/80 bg-white p-4 shadow-xs sm:p-5">
         <h1 class="mb-3 text-base font-bold text-stone-700">{title}</h1>
