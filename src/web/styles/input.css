@@ -138,6 +138,21 @@
     line-height: 1;
   }
 
+  .solilu-post-collapsed {
+    max-height: 7.5rem;
+    overflow: hidden;
+    overflow: clip;
+  }
+
+  .solilu-post-fade {
+    background: linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--solilu-card) 0%, transparent) 0%,
+      color-mix(in srgb, var(--solilu-card) 85%, transparent) 60%,
+      var(--solilu-card) 100%
+    );
+  }
+
   @supports (text-box-trim: trim-both) {
     .solilu-time,
     .solilu-label {

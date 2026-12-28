@@ -198,6 +198,7 @@ export function PostCard({
   highlight = false,
   showThreadConnector = false,
   showSensitiveWithoutCw = false,
+  collapseLongPost = false,
 }: {
   post: PostWithAttachments;
   actorRow: ActorRow;
@@ -210,16 +211,29 @@ export function PostCard({
   highlight?: boolean;
   showThreadConnector?: boolean;
   showSensitiveWithoutCw?: boolean;
+  collapseLongPost?: boolean;
 }) {
   const safeLocale = normalizeLocale(locale);
   const t = getMessages(safeLocale);
   const hasCwText = Boolean(post.cwSummary && post.cwSummary.trim().length > 0);
   const shouldFold = hasCwText || (post.isSensitive && !showSensitiveWithoutCw);
+  const shouldCollapseLongPost = collapseLongPost && !shouldFold;
   const cwLabel = hasCwText ? post.cwSummary!.trim() : "CW";
+  let imageCount = 0;
+  let videoCount = 0;
+  for (const att of post.attachments) {
+    if (att.mediaType.toLowerCase().startsWith("video/")) {
+      videoCount++;
+    } else {
+      imageCount++;
+    }
+  }
 
   const bodyBlock = (
     <div>
-      <div class="prose-solilu text-[13.5px] text-stone-700">{raw(post.contentHtml)}</div>
+      <div data-collapsible-prose class="prose-solilu text-[13.5px] text-stone-700">
+        {raw(post.contentHtml)}
+      </div>
       {post.attachments.length > 0 && (
         <div
           class={`mt-2 grid gap-1.5 ${post.attachments.length === 1 ? "grid-cols-1" : "grid-cols-2"}`}
@@ -321,6 +335,86 @@ export function PostCard({
           </summary>
           <div class="mt-2">{bodyBlock}</div>
         </details>
+      ) : shouldCollapseLongPost ? (
+        <div data-collapsible-post>
+          <div data-collapsible-body class="relative">
+            {bodyBlock}
+            <div
+              data-collapsible-fade
+              aria-hidden="true"
+              class="solilu-post-fade pointer-events-none absolute inset-x-0 bottom-0 z-10 hidden h-12"
+            />
+          </div>
+          <button
+            type="button"
+            data-collapsible-expand
+            aria-expanded="false"
+            class="mt-1.5 hidden w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-green-200/80 bg-green-50/50 px-3 py-1.5 text-xs font-medium text-green-700 transition hover:border-green-300 hover:bg-green-100/70"
+          >
+            <span class="inline-flex items-center gap-1">
+              <svg
+                class="h-3.5 w-3.5 shrink-0"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                aria-hidden="true"
+              >
+                <path stroke-linecap="round" stroke-linejoin="round" d="m6 9 6 6 6-6" />
+              </svg>
+              <span class="solilu-label">{t.showMorePost}</span>
+            </span>
+            {(imageCount > 0 || videoCount > 0) && (
+              <span class="inline-flex items-center gap-1.5 text-[11px] text-stone-500">
+                {imageCount > 0 && (
+                  <span
+                    class="inline-flex items-center gap-0.5"
+                    title={t.attachedImagesCount(imageCount)}
+                    aria-label={t.attachedImagesCount(imageCount)}
+                  >
+                    <svg
+                      class="h-3.5 w-3.5 shrink-0"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      aria-hidden="true"
+                    >
+                      <rect x="3" y="5" width="18" height="14" rx="2" />
+                      <circle cx="8.5" cy="10" r="1.5" />
+                      <path
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        d="m21 16-5-5-4 4-2-2-5 5"
+                      />
+                    </svg>
+                    <span class="solilu-time tabular-nums">{imageCount}</span>
+                  </span>
+                )}
+                {videoCount > 0 && (
+                  <span
+                    class="inline-flex items-center gap-0.5"
+                    title={t.attachedVideosCount(videoCount)}
+                    aria-label={t.attachedVideosCount(videoCount)}
+                  >
+                    <svg
+                      class="h-3.5 w-3.5 shrink-0"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      aria-hidden="true"
+                    >
+                      <rect x="3" y="5" width="15" height="14" rx="2" />
+                      <path stroke-linecap="round" stroke-linejoin="round" d="m18 10 4-2.5v9L18 14" />
+                    </svg>
+                    <span class="solilu-time tabular-nums">{videoCount}</span>
+                  </span>
+                )}
+              </span>
+            )}
+          </button>
+        </div>
       ) : (
         bodyBlock
       )}

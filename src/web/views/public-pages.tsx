@@ -149,6 +149,7 @@ export function TimelinePage({
                   csrfToken={csrfToken}
                   returnTo={returnTo}
                   showSensitiveWithoutCw={settings.showSensitiveWithoutCw}
+                  collapseLongPost
                 />
               ))}
           </div>

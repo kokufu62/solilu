@@ -12,6 +12,7 @@ import {
   type AppFederation,
 } from "../../ap/federation.js";
 import {
+  MAX_POST_MARKDOWN_LEN,
   createAndFederatePost,
   deleteAndFederatePost,
   getPostWithAttachments,
@@ -77,8 +78,11 @@ import { getOrDefaultSiteSettings } from "./public.js";
 const DOMAIN_REGEX =
   /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9][a-z0-9-]{0,61}[a-z0-9]$/;
 const SIMPLE_EMAIL_REGEX = /^[^\s@?&#/\\]+@[^\s@?&#/\\]+\.[^\s@?&#/\\]+$/;
-const MAX_POST_MARKDOWN_LEN = 10_000;
 const MAX_LEGAL_MARKDOWN_LEN = 50_000;
+
+function normalizeLineEndings(text: string): string {
+  return text.replace(/\r\n?/g, "\n");
+}
 const DIRECT_GCS_UPLOAD_THRESHOLD_BYTES = 20 * 1024 * 1024; // 20 MiB (safely below Cloud Run 32 MiB limit)
 const UPLOADED_MEDIA_TOKEN_TTL_MS = 60 * 60 * 1000; // 1 hour
 const SAFE_VIDEO_STORAGE_KEY_REGEX = /^posts\/[a-zA-Z0-9_-]+\.(mp4|webm)$/;
@@ -536,7 +540,7 @@ export function registerAdminRoutes(
     const body = (await c.req.json().catch(() => ({}))) as { contentMarkdown?: unknown };
     const raw =
       typeof body.contentMarkdown === "string"
-        ? body.contentMarkdown.slice(0, MAX_POST_MARKDOWN_LEN)
+        ? normalizeLineEndings(body.contentMarkdown).slice(0, MAX_POST_MARKDOWN_LEN)
         : "";
     const html = raw.trim() ? renderMarkdownToSafeHtml(raw, config.APP_ORIGIN) : "";
     c.header("Cache-Control", "no-store");
@@ -854,7 +858,7 @@ export function registerAdminRoutes(
     ]);
     const t = getMessages(settings.locale);
 
-    const contentMarkdown = firstStr(form.content_markdown).slice(0, MAX_POST_MARKDOWN_LEN);
+    const contentMarkdown = normalizeLineEndings(firstStr(form.content_markdown));
     const cwSummary = firstStr(form.cw_summary).trim() || null;
     const sensitiveVal = firstStr(form.is_sensitive);
     const isSensitive = sensitiveVal === "1" || sensitiveVal === "on";
@@ -903,6 +907,24 @@ export function registerAdminRoutes(
       if (seenPreUploadedPaths.has(decoded.storagePath)) continue;
       seenPreUploadedPaths.add(decoded.storagePath);
       preUploadedAttachments.push({ payload: decoded, alt: rawTokenAlts[i] ?? "" });
+    }
+
+    const cleanupPreUploadedAttachments = async () => {
+      const cleanupKeys: string[] = [];
+      for (const pre of preUploadedAttachments) {
+        cleanupKeys.push(pre.payload.storagePath);
+        if (pre.payload.posterStoragePath) cleanupKeys.push(pre.payload.posterStoragePath);
+      }
+      if (cleanupKeys.length > 0) {
+        await Promise.allSettled(cleanupKeys.map((k) => mediaStorage.delete(k)));
+      }
+    };
+
+    if (contentMarkdown.length > MAX_POST_MARKDOWN_LEN) {
+      await cleanupPreUploadedAttachments();
+      return c.redirect(
+        composeBackUrl + encodeURIComponent(t.postTooLong(MAX_POST_MARKDOWN_LEN)),
+      );
     }
 
     // Preserve pairing between directly uploaded files (images or videos) and ALT texts before filtering empty slots
@@ -978,12 +1000,7 @@ export function registerAdminRoutes(
       }
     } catch (err) {
       console.warn("[solilu] Media upload validation failed:", err);
-      const cleanupKeys: string[] = [];
-      for (const pre of preUploadedAttachments) {
-        cleanupKeys.push(pre.payload.storagePath);
-        if (pre.payload.posterStoragePath) cleanupKeys.push(pre.payload.posterStoragePath);
-      }
-      await Promise.allSettled(cleanupKeys.map((k) => mediaStorage.delete(k)));
+      await cleanupPreUploadedAttachments();
       return c.redirect(composeBackUrl + encodeURIComponent(t.flashInvalidMedia));
     }
 
@@ -1102,7 +1119,12 @@ export function registerAdminRoutes(
       return c.notFound();
     }
 
-    const contentMarkdown = String(form.content_markdown ?? "").slice(0, MAX_POST_MARKDOWN_LEN);
+    const contentMarkdown = normalizeLineEndings(String(form.content_markdown ?? ""));
+    if (contentMarkdown.length > MAX_POST_MARKDOWN_LEN) {
+      const settings = await getOrDefaultSiteSettings(dbCtx);
+      const t = getMessages(settings.locale);
+      return c.text(t.postTooLong(MAX_POST_MARKDOWN_LEN), 400);
+    }
     if (!contentMarkdown.trim() && existing.attachments.length === 0) {
       return c.text("Post must contain text or at least one image", 400);
     }
