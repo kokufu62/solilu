@@ -256,6 +256,7 @@ export function AdminComposePage({
             id="composer-content"
             name="content_markdown"
             rows={5}
+            autofocus
             data-max-length={MAX_POST_MARKDOWN_LEN}
             aria-describedby="composer-length-warning"
             placeholder={t.contentPlaceholder}
