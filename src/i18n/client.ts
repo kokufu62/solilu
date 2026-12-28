@@ -28,6 +28,7 @@ export interface ClientMessages {
   remoteFollowErrorGeneric: string;
   postLengthCounter: (len: number, max: number) => string;
   postLengthExceeded: (len: number, max: number, over: number) => string;
+  networkError: string;
 }
 
 const JA_CLIENT: ClientMessages = {
@@ -63,6 +64,7 @@ const JA_CLIENT: ClientMessages = {
     `${len.toLocaleString("ja-JP")} / ${max.toLocaleString("ja-JP")} 文字`,
   postLengthExceeded: (len, max, over) =>
     `${len.toLocaleString("ja-JP")} / ${max.toLocaleString("ja-JP")} 文字（${over.toLocaleString("ja-JP")} 文字超過しています）`,
+  networkError: "通信エラーが発生しました。しばらくしてから再度お試しください。",
 };
 
 const EN_CLIENT: ClientMessages = {
@@ -98,6 +100,7 @@ const EN_CLIENT: ClientMessages = {
     `${len.toLocaleString("en-US")} / ${max.toLocaleString("en-US")} characters`,
   postLengthExceeded: (len, max, over) =>
     `${len.toLocaleString("en-US")} / ${max.toLocaleString("en-US")} characters (${over.toLocaleString("en-US")} over the limit)`,
+  networkError: "A network error occurred. Please try again.",
 };
 
 export function getClientMessages(): ClientMessages {

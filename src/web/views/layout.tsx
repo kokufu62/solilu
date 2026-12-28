@@ -316,6 +316,30 @@ export function Layout({
           href="/rss.xml"
         />
         <link rel="stylesheet" href={assetUrl("/styles.css")} />
+        {isAdmin && !includeAdminScript && (
+          <link rel="prefetch" href={assetUrl("/assets/admin-client.js")} as="script" />
+        )}
+        <script type="speculationrules">
+          {raw(
+            JSON.stringify({
+              prefetch: [
+                {
+                  where: {
+                    and: [
+                      { href_matches: "/*" },
+                      { not: { selector_matches: "[data-smart-back]" } },
+                      { not: { href_matches: "/admin/logout*" } },
+                      { not: { href_matches: "/feed.xml" } },
+                      { not: { href_matches: "/rss.xml" } },
+                      { not: { href_matches: "/media/*" } },
+                    ],
+                  },
+                  eagerness: "conservative",
+                },
+              ],
+            }),
+          )}
+        </script>
       </head>
       <body class="min-h-screen flex flex-col">
         {/* Mobile/Tablet sticky header with hamburger button on the right */}

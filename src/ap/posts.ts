@@ -391,7 +391,7 @@ export async function getThreadForPost(
   options: { includeFollowersOnly?: boolean } = {},
 ): Promise<PostWithAttachments[]> {
   const includeFollowersOnly = options.includeFollowersOnly ?? false;
-  const target = await getPostWithAttachments(dbCtx, postId);
+  const [target] = await dbCtx.db.select().from(posts).where(eq(posts.id, postId)).limit(1);
   if (!target || target.deletedAt) return [];
   if (!includeFollowersOnly && target.visibility !== "public") return [];
 
@@ -409,8 +409,7 @@ export async function getThreadForPost(
     .where(and(...conditions))
     .orderBy(asc(posts.publishedAt), asc(posts.id));
 
-  if (threadPosts.length === 0) return [target];
-  return attachMediaToPosts(dbCtx, threadPosts);
+  return attachMediaToPosts(dbCtx, threadPosts.length > 0 ? threadPosts : [target]);
 }
 
 export async function createAndFederatePost(
