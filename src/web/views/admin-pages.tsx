@@ -15,6 +15,7 @@ import {
   normalizeLocale,
   normalizeTimezone,
 } from "../../i18n/index.js";
+import { assetUrl } from "../assets.js";
 import { Layout } from "./layout.js";
 
 export function AdminLoginPage({ settings }: { settings: SiteSettingsRow }) {
@@ -863,7 +864,7 @@ export function AdminSettingsPage({
               <span>{t.serverIcon}</span>
               <div class="mt-1.5 flex items-center gap-3">
                 <img
-                  src={settings.siteIconUrl || "/icons/solilu-mark.svg?v=39"}
+                  src={settings.siteIconUrl || assetUrl("/icons/solilu-mark.svg")}
                   alt=""
                   width="40"
                   height="40"
@@ -895,7 +896,7 @@ export function AdminSettingsPage({
               <span>{t.appIcon}</span>
               <div class="mt-1.5 flex items-center gap-3">
                 <img
-                  src={settings.siteAppIconUrl || settings.siteIconUrl || "/icons/icon-192.png?v=39"}
+                  src={settings.siteAppIconUrl || settings.siteIconUrl || assetUrl("/icons/icon-192.png")}
                   alt=""
                   width="40"
                   height="40"
