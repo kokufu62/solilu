@@ -983,27 +983,43 @@ export function AdminSettingsPage({
               </div>
             </div>
           </div>
-          <div class="space-y-1.5">
-            <label class="flex items-start gap-2 text-xs text-stone-700">
-              <input
-                type="checkbox"
-                name="expand_cw_by_default"
-                value="1"
-                checked={settings.expandCwByDefault}
-                class="mt-0.5 shrink-0 accent-green-600"
-              />
-              <span>{t.expandCwByDefaultLabel}</span>
+          <div class="grid items-start gap-3 sm:grid-cols-2">
+            <label class="block text-[11px] font-medium text-stone-500">
+              {t.mediaThumbnailSizeLabel}
+              <select
+                name="media_thumbnail_size"
+                class="solilu-select mt-1 w-full cursor-pointer rounded-xl border border-green-200 bg-white py-1.5 text-sm text-stone-700 focus:border-green-500 focus:outline-none"
+              >
+                <option value="large" selected={settings.mediaThumbnailSize !== "small"}>
+                  {t.mediaThumbnailSizeLarge}
+                </option>
+                <option value="small" selected={settings.mediaThumbnailSize === "small"}>
+                  {t.mediaThumbnailSizeSmall}
+                </option>
+              </select>
             </label>
-            <label class="flex items-start gap-2 text-xs text-stone-700">
-              <input
-                type="checkbox"
-                name="show_sensitive_without_cw"
-                value="1"
-                checked={settings.showSensitiveWithoutCw}
-                class="mt-0.5 shrink-0 accent-green-600"
-              />
-              <span>{t.showSensitiveWithoutCwLabel}</span>
-            </label>
+            <div class="space-y-1.5 sm:pt-4">
+              <label class="flex items-start gap-2 text-xs text-stone-700">
+                <input
+                  type="checkbox"
+                  name="expand_cw_by_default"
+                  value="1"
+                  checked={settings.expandCwByDefault}
+                  class="mt-0.5 shrink-0 accent-green-600"
+                />
+                <span>{t.expandCwByDefaultLabel}</span>
+              </label>
+              <label class="flex items-start gap-2 text-xs text-stone-700">
+                <input
+                  type="checkbox"
+                  name="show_sensitive_without_cw"
+                  value="1"
+                  checked={settings.showSensitiveWithoutCw}
+                  class="mt-0.5 shrink-0 accent-green-600"
+                />
+                <span>{t.showSensitiveWithoutCwLabel}</span>
+              </label>
+            </div>
           </div>
           <button
             type="submit"

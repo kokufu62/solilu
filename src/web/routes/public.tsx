@@ -37,6 +37,7 @@ export async function getOrDefaultSiteSettings(dbCtx: DatabaseContext): Promise<
     colorMode: "system",
     themeColor: "#22c55e",
     defaultVisibility: "public",
+    mediaThumbnailSize: "large",
     expandCwByDefault: false,
     showSensitiveWithoutCw: false,
     followersLastSeenAt: new Date(),
@@ -128,6 +129,7 @@ export function registerPublicRoutes(
                   returnTo={returnTo}
                   expandCwByDefault={settings.expandCwByDefault}
                   showSensitiveWithoutCw={settings.showSensitiveWithoutCw}
+                  mediaThumbnailSize={settings.mediaThumbnailSize}
                   collapseLongPost
                 />,
               ),

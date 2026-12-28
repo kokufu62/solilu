@@ -304,6 +304,9 @@ export interface Messages {
   contactEmail: string;
   siteDescription: string;
   defaultVisibility: string;
+  mediaThumbnailSizeLabel: string;
+  mediaThumbnailSizeLarge: string;
+  mediaThumbnailSizeSmall: string;
   language: string;
   timezone: string;
   colorMode: string;
@@ -507,6 +510,9 @@ const JA_MESSAGES: Messages = {
   contactEmail: "連絡先メール",
   siteDescription: "説明",
   defaultVisibility: "投稿範囲の初期値",
+  mediaThumbnailSizeLabel: "メディアサムネイル",
+  mediaThumbnailSizeLarge: "大",
+  mediaThumbnailSizeSmall: "小",
   language: "表示言語",
   timezone: "タイムゾーン",
   colorMode: "外観モード",
@@ -719,6 +725,9 @@ const EN_MESSAGES: Messages = {
   contactEmail: "Contact email",
   siteDescription: "Description",
   defaultVisibility: "Default visibility",
+  mediaThumbnailSizeLabel: "Media thumbnail size",
+  mediaThumbnailSizeLarge: "Large",
+  mediaThumbnailSizeSmall: "Small",
   language: "Language",
   timezone: "Time zone",
   colorMode: "Appearance",

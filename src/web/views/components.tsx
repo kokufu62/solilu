@@ -1,6 +1,6 @@
 import { raw } from "hono/html";
 import type { PostWithAttachments } from "../../ap/posts.js";
-import type { ActorRow } from "../../db/schema.js";
+import type { ActorRow, MediaThumbnailSize } from "../../db/schema.js";
 import {
   formatDateTimeForLocale,
   getMessages,
@@ -199,6 +199,7 @@ export function PostCard({
   showThreadConnector = false,
   expandCwByDefault = false,
   showSensitiveWithoutCw = false,
+  mediaThumbnailSize = "large",
   collapseLongPost = false,
 }: {
   post: PostWithAttachments;
@@ -213,6 +214,7 @@ export function PostCard({
   showThreadConnector?: boolean;
   expandCwByDefault?: boolean;
   showSensitiveWithoutCw?: boolean;
+  mediaThumbnailSize?: MediaThumbnailSize;
   collapseLongPost?: boolean;
 }) {
   const safeLocale = normalizeLocale(locale);
@@ -230,22 +232,54 @@ export function PostCard({
     }
   }
 
+  const isSmallThumb = mediaThumbnailSize === "small";
+  const hasVideo = videoCount > 0;
+  const mediaGridClass = isSmallThumb
+    ? post.attachments.length === 1
+      ? hasVideo
+        ? "mt-2 grid max-w-[18rem] grid-cols-1 gap-1.5"
+        : "mt-2 grid max-w-[15rem] grid-cols-1 gap-1.5"
+      : hasVideo
+        ? "mt-2 grid max-w-lg grid-cols-2 gap-1.5"
+        : post.attachments.length === 2
+          ? "mt-2 grid max-w-[20rem] grid-cols-2 gap-1.5"
+          : post.attachments.length === 3
+            ? "mt-2 grid max-w-[28rem] grid-cols-3 gap-1.5"
+            : "mt-2 grid max-w-[20rem] grid-cols-2 gap-1.5 sm:max-w-none sm:grid-cols-4"
+    : `mt-2 grid gap-1.5 ${post.attachments.length === 1 ? "grid-cols-1" : "grid-cols-2"}`;
+
+  const videoClass = isSmallThumb
+    ? post.attachments.length === 1
+      ? "max-h-48 w-full bg-stone-950 object-contain"
+      : "h-32 w-full bg-stone-950 object-contain sm:h-36"
+    : post.attachments.length === 1
+      ? "max-h-[28rem] w-full bg-stone-950 object-contain"
+      : "h-48 w-full bg-stone-950 object-contain sm:h-56";
+
+  const imageClass = isSmallThumb
+    ? post.attachments.length === 1
+      ? "max-h-44 w-full object-cover"
+      : hasVideo
+        ? "h-32 w-full object-cover sm:h-36"
+        : "h-28 w-full object-cover"
+    : post.attachments.length === 1
+      ? "max-h-96 w-full object-cover"
+      : "h-48 w-full object-cover sm:h-56";
+
   const bodyBlock = (
     <div>
       <div data-collapsible-prose class="prose-solilu text-[13.5px] text-stone-700">
         {raw(post.contentHtml)}
       </div>
       {post.attachments.length > 0 && (
-        <div
-          class={`mt-2 grid gap-1.5 ${post.attachments.length === 1 ? "grid-cols-1" : "grid-cols-2"}`}
-        >
+        <div data-media-size={isSmallThumb ? "small" : "large"} class={mediaGridClass}>
           {post.attachments.map((att, idx) => {
             const isVideo = att.mediaType.toLowerCase().startsWith("video/");
             return (
               <figure
                 key={att.id}
                 class={`relative overflow-hidden rounded-xl border border-green-100 bg-green-50/30 ${
-                  post.attachments.length === 3 && idx === 0 ? "col-span-2" : ""
+                  !isSmallThumb && post.attachments.length === 3 && idx === 0 ? "col-span-2" : ""
                 }`}
               >
                 {isVideo ? (
@@ -257,11 +291,7 @@ export function PostCard({
                       playsinline
                       preload="metadata"
                       aria-label={att.altText || undefined}
-                      class={
-                        post.attachments.length === 1
-                          ? "max-h-[28rem] w-full bg-stone-950 object-contain"
-                          : "h-48 w-full bg-stone-950 object-contain sm:h-56"
-                      }
+                      class={videoClass}
                     />
                     {att.altText && (
                       <figcaption class="border-t border-green-100/80 px-2.5 py-1 text-[11px] text-stone-500">
@@ -282,11 +312,7 @@ export function PostCard({
                       width={att.width}
                       height={att.height}
                       loading="lazy"
-                      class={
-                        post.attachments.length === 1
-                          ? "max-h-96 w-full object-cover"
-                          : "h-48 w-full object-cover sm:h-56"
-                      }
+                      class={imageClass}
                     />
                   </button>
                 )}
