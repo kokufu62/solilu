@@ -1,11 +1,38 @@
 import { CloudTasksClient, type protos } from "@google-cloud/tasks";
 import type {
+  KvKey,
+  KvStore,
   MessageQueue,
   MessageQueueEnqueueOptions,
   MessageQueueListenOptions,
 } from "@fedify/fedify";
 import { OAuth2Client } from "google-auth-library";
+import { Temporal } from "temporal-polyfill";
+import { uuidv7 } from "uuidv7";
 import type { AppConfig } from "../config.js";
+
+// Google Cloud Tasks limits total HTTP task size to 100 KB; offload larger JSON payloads to KvStore.
+// 70 KiB stays safely below 100 KB even under base64 REST encoding overhead (~93.3 KiB).
+export const CLOUD_TASKS_INLINE_LIMIT_BYTES = 70 * 1024;
+const TASK_PAYLOAD_KV_PREFIX = ["solilu", "task-payload"] as const;
+const TASK_PAYLOAD_TTL_DAYS = 7;
+const SAFE_PAYLOAD_REF_REGEX = /^[a-zA-Z0-9_-]{1,128}$/;
+
+export interface OffloadedTaskPayloadRef {
+  __soliluTaskPayloadRef: string;
+}
+
+export function isOffloadedTaskPayloadRef(value: unknown): value is OffloadedTaskPayloadRef {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const keys = Object.keys(value);
+  if (keys.length !== 1 || keys[0] !== "__soliluTaskPayloadRef") return false;
+  const ref = (value as { __soliluTaskPayloadRef?: unknown }).__soliluTaskPayloadRef;
+  return typeof ref === "string" && SAFE_PAYLOAD_REF_REGEX.test(ref);
+}
+
+export function getTaskPayloadKvKey(refId: string): KvKey {
+  return [...TASK_PAYLOAD_KV_PREFIX, refId];
+}
 
 export interface CloudTasksQueueConfig {
   projectId: string;
@@ -14,6 +41,11 @@ export interface CloudTasksQueueConfig {
   workerUrl: string;
   serviceAccountEmail: string;
   audience: string;
+}
+
+export interface CloudTasksQueueOptions {
+  kv?: KvStore;
+  inlineLimitBytes?: number;
 }
 
 /**
@@ -28,10 +60,18 @@ export class CloudTasksMessageQueue implements MessageQueue {
   readonly #client: CloudTasksClient;
   readonly #cfg: CloudTasksQueueConfig;
   readonly #queuePath: string;
+  readonly #kv?: KvStore;
+  readonly #inlineLimitBytes: number;
 
-  constructor(cfg: CloudTasksQueueConfig, client?: CloudTasksClient) {
+  constructor(
+    cfg: CloudTasksQueueConfig,
+    client?: CloudTasksClient,
+    options: CloudTasksQueueOptions = {},
+  ) {
     this.#cfg = cfg;
     this.#client = client ?? new CloudTasksClient();
+    this.#kv = options.kv;
+    this.#inlineLimitBytes = options.inlineLimitBytes ?? CLOUD_TASKS_INLINE_LIMIT_BYTES;
     this.#queuePath = this.#client.queuePath(
       cfg.projectId,
       cfg.location,
@@ -40,13 +80,12 @@ export class CloudTasksMessageQueue implements MessageQueue {
   }
 
   async enqueue(message: unknown, options?: MessageQueueEnqueueOptions): Promise<void> {
-    const payload = Buffer.from(JSON.stringify(message), "utf8").toString("base64");
-
+    let delayMs = 0;
     let scheduleTime: protos.google.protobuf.ITimestamp | undefined;
     if (options?.delay) {
-      const delayMs =
+      delayMs =
         typeof options.delay.total === "function"
-          ? options.delay.total({ unit: "millisecond" })
+          ? Math.max(0, options.delay.total({ unit: "millisecond" }))
           : 0;
       if (delayMs > 0) {
         const targetMs = Date.now() + delayMs;
@@ -56,6 +95,23 @@ export class CloudTasksMessageQueue implements MessageQueue {
         };
       }
     }
+
+    const rawJson = JSON.stringify(message);
+    let bodyJson = rawJson;
+    let offloadedKvKey: KvKey | null = null;
+
+    if (Buffer.byteLength(rawJson, "utf8") > this.#inlineLimitBytes && this.#kv) {
+      const refId = uuidv7();
+      offloadedKvKey = getTaskPayloadKvKey(refId);
+      const ttlMs = TASK_PAYLOAD_TTL_DAYS * 24 * 60 * 60 * 1000 + Math.ceil(delayMs);
+      await this.#kv.set(offloadedKvKey, message, {
+        ttl: Temporal.Duration.from({ milliseconds: ttlMs }),
+      });
+      const envelope: OffloadedTaskPayloadRef = { __soliluTaskPayloadRef: refId };
+      bodyJson = JSON.stringify(envelope);
+    }
+
+    const payload = Buffer.from(bodyJson, "utf8").toString("base64");
 
     const task: protos.google.cloud.tasks.v2.ITask = {
       httpRequest: {
@@ -73,10 +129,17 @@ export class CloudTasksMessageQueue implements MessageQueue {
       ...(scheduleTime ? { scheduleTime } : {}),
     };
 
-    await this.#client.createTask({
-      parent: this.#queuePath,
-      task,
-    });
+    try {
+      await this.#client.createTask({
+        parent: this.#queuePath,
+        task,
+      });
+    } catch (err) {
+      if (offloadedKvKey && this.#kv) {
+        await this.#kv.delete(offloadedKvKey).catch(() => {});
+      }
+      throw err;
+    }
   }
 
   /**
@@ -99,16 +162,23 @@ export class CloudTasksMessageQueue implements MessageQueue {
   }
 }
 
-export function createCloudTasksQueueFromConfig(config: AppConfig): CloudTasksMessageQueue {
+export function createCloudTasksQueueFromConfig(
+  config: AppConfig,
+  kv?: KvStore,
+): CloudTasksMessageQueue {
   const workerUrl = `${config.APP_ORIGIN}/internal/tasks/fedify`;
-  return new CloudTasksMessageQueue({
-    projectId: config.GCP_PROJECT_ID!,
-    location: config.GCP_LOCATION!,
-    queueName: config.CLOUD_TASKS_QUEUE!,
-    workerUrl,
-    serviceAccountEmail: config.CLOUD_TASKS_SERVICE_ACCOUNT_EMAIL!,
-    audience: config.CLOUD_TASKS_AUDIENCE ?? workerUrl,
-  });
+  return new CloudTasksMessageQueue(
+    {
+      projectId: config.GCP_PROJECT_ID!,
+      location: config.GCP_LOCATION!,
+      queueName: config.CLOUD_TASKS_QUEUE!,
+      workerUrl,
+      serviceAccountEmail: config.CLOUD_TASKS_SERVICE_ACCOUNT_EMAIL!,
+      audience: config.CLOUD_TASKS_AUDIENCE ?? workerUrl,
+    },
+    undefined,
+    { kv },
+  );
 }
 
 const oauthClient = new OAuth2Client();

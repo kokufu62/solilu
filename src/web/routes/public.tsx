@@ -119,6 +119,7 @@ export function registerPublicRoutes(
                   csrfToken={session?.csrfToken}
                   returnTo={returnTo}
                   showSensitiveWithoutCw={settings.showSensitiveWithoutCw}
+                  collapseLongPost
                 />,
               ),
             )

@@ -28,6 +28,8 @@ import { getActiveFollowerRecipients } from "../queue/delivery.js";
 import { extractHashtags, renderMarkdownToSafeHtml, sanitizePlainText } from "../security/sanitize.js";
 import type { AppFederation, FederationContextData } from "./federation.js";
 
+export const MAX_POST_MARKDOWN_LEN = 30_000;
+
 export interface PostWithAttachments extends PostRow {
   attachments: PostAttachmentRow[];
 }
