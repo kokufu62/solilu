@@ -27,6 +27,7 @@ export const siteSettings = pgTable("site_settings", {
   defaultVisibility: text("default_visibility", { enum: ["public", "followers"] })
     .notNull()
     .default("public"),
+  expandCwByDefault: boolean("expand_cw_by_default").notNull().default(false),
   showSensitiveWithoutCw: boolean("show_sensitive_without_cw").notNull().default(false),
   contactEmail: text("contact_email").notNull().default(""),
   aboutMarkdown: text("about_markdown").notNull().default(""),

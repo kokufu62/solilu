@@ -346,7 +346,7 @@ describe("30,000-char limit, Cloud Tasks KV offload, and timeline long-post coll
     });
 
     // 2. Post with CW text
-    await createAndFederatePost(dbCtx, config, instance.federation, {
+    const cwPost = await createAndFederatePost(dbCtx, config, instance.federation, {
       contentMarkdown: "CW body text",
       cwSummary: "Spoiler warning",
     });
@@ -398,5 +398,97 @@ describe("30,000-char limit, Cloud Tasks KV offload, and timeline long-post coll
     expect(tlHtml2).toContain("Show more");
     expect(tlHtml2).toContain('aria-label="1 image"');
     expect(tlHtml2).toContain('aria-label="1 video"');
+
+    // Enable expandCwByDefault via POST /admin/settings (with showSensitiveWithoutCw off) ->
+    // CW post renders <details open> AND becomes eligible for long-post collapse (count: 2),
+    // while sensitive-only post folds back into closed <details>
+    const settingsFd = new FormData();
+    settingsFd.append("csrf_token", csrfToken);
+    settingsFd.append("site_name", "Solo Notes");
+    settingsFd.append("site_description", "desc");
+    settingsFd.append("locale", "ja");
+    settingsFd.append("timezone", "Asia/Tokyo");
+    settingsFd.append("color_mode", "system");
+    settingsFd.append("theme_color", "#22c55e");
+    settingsFd.append("default_visibility", "public");
+    settingsFd.append("expand_cw_by_default", "1");
+    const saveSettingsRes = await instance.app.request(
+      "https://long.solilu.example/admin/settings",
+      {
+        method: "POST",
+        headers: { Cookie: cookieHeader, Origin: config.APP_ORIGIN },
+        body: settingsFd,
+      },
+    );
+    expect(saveSettingsRes.status).toBe(302);
+
+    const tl3 = await instance.app.request("https://long.solilu.example/");
+    expect(tl3.status).toBe(200);
+    const tlHtml3 = await tl3.text();
+    expect((tlHtml3.match(/<details\s+open(?:="")?>/g) ?? []).length).toBe(1);
+    expect((tlHtml3.match(/<details>/g) ?? []).length).toBe(1);
+    expect((tlHtml3.match(/data-collapsible-post/g) ?? []).length).toBe(2);
+
+    // Partial infinite scroll with expandCwByDefault = true includes <details open> + collapse wrapper
+    const partial3 = await instance.app.request("https://long.solilu.example/?partial=1", {
+      headers: { Accept: "application/json" },
+    });
+    expect(partial3.status).toBe(200);
+    const partial3Json = (await partial3.json()) as { html: string };
+    expect(partial3Json.html).toMatch(/<details\s+open(?:="")?>/);
+    expect((partial3Json.html.match(/data-collapsible-post/g) ?? []).length).toBe(2);
+
+    // Thread page for CW post renders <details open> WITHOUT long-post collapse
+    const cwThreadRes = await instance.app.request(
+      `https://long.solilu.example/posts/${cwPost.id}`,
+    );
+    expect(cwThreadRes.status).toBe(200);
+    const cwThreadHtml = await cwThreadRes.text();
+    expect(cwThreadHtml).toMatch(/<details\s+open(?:="")?>/);
+    expect(cwThreadHtml).not.toContain("data-collapsible-post");
+
+    // Admin settings page reflects expand_cw_by_default checked state and persists unchecking it
+    const adminPageRes = await instance.app.request("https://long.solilu.example/admin", {
+      headers: { Cookie: cookieHeader },
+    });
+    expect(adminPageRes.status).toBe(200);
+    const adminPageHtml = await adminPageRes.text();
+    expect(adminPageHtml).toMatch(/name="expand_cw_by_default"[^>]*checked/);
+
+    // Turning both ON makes all 3 posts (normal + CW + sensitive-only) eligible for long-post collapse,
+    // with CW in <details open> and sensitive-only unwrapped (no closed <details>)
+    await dbCtx.db
+      .update(siteSettings)
+      .set({ showSensitiveWithoutCw: true })
+      .where(eq(siteSettings.id, settingsRow!.id));
+    const tl4 = await instance.app.request("https://long.solilu.example/");
+    expect(tl4.status).toBe(200);
+    const tlHtml4 = await tl4.text();
+    expect((tlHtml4.match(/<details\s+open(?:="")?>/g) ?? []).length).toBe(1);
+    expect((tlHtml4.match(/<details>/g) ?? []).length).toBe(0);
+    expect((tlHtml4.match(/data-collapsible-post/g) ?? []).length).toBe(3);
+
+    // Unchecking both via POST /admin/settings resets expandCwByDefault and showSensitiveWithoutCw to false
+    const resetSettingsFd = new FormData();
+    resetSettingsFd.append("csrf_token", csrfToken);
+    resetSettingsFd.append("site_name", "Solo Notes");
+    resetSettingsFd.append("site_description", "desc");
+    resetSettingsFd.append("locale", "ja");
+    resetSettingsFd.append("timezone", "Asia/Tokyo");
+    resetSettingsFd.append("color_mode", "system");
+    resetSettingsFd.append("theme_color", "#22c55e");
+    resetSettingsFd.append("default_visibility", "public");
+    const resetSettingsRes = await instance.app.request(
+      "https://long.solilu.example/admin/settings",
+      {
+        method: "POST",
+        headers: { Cookie: cookieHeader, Origin: config.APP_ORIGIN },
+        body: resetSettingsFd,
+      },
+    );
+    expect(resetSettingsRes.status).toBe(302);
+    const [reloadedSettings] = await dbCtx.db.select().from(siteSettings).limit(1);
+    expect(reloadedSettings!.expandCwByDefault).toBe(false);
+    expect(reloadedSettings!.showSensitiveWithoutCw).toBe(false);
   });
 });

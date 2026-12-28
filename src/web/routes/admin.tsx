@@ -1517,6 +1517,8 @@ export function registerAdminRoutes(
     const themeColor = /^#[0-9a-fA-F]{6}$/.test(themeColorRaw) ? themeColorRaw : "#22c55e";
     const defaultVisibility =
       String(form.default_visibility ?? "public") === "followers" ? "followers" : "public";
+    const expandCwByDefault =
+      form.expand_cw_by_default === "1" || form.expand_cw_by_default === "on";
     const showSensitiveWithoutCw =
       form.show_sensitive_without_cw === "1" || form.show_sensitive_without_cw === "on";
     const resetSiteIcon = form.reset_site_icon === "1" || form.reset_site_icon === "on";
@@ -1609,6 +1611,7 @@ export function registerAdminRoutes(
           colorMode,
           themeColor,
           defaultVisibility,
+          expandCwByDefault,
           showSensitiveWithoutCw,
           aboutMarkdown: defaultLegal.aboutMarkdown,
           privacyMarkdown: defaultLegal.privacyMarkdown,
@@ -1627,6 +1630,7 @@ export function registerAdminRoutes(
             colorMode,
             themeColor,
             defaultVisibility,
+            expandCwByDefault,
             showSensitiveWithoutCw,
             ...(siteIconPatch ?? {}),
             ...(siteAppIconPatch ?? {}),

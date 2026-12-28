@@ -416,6 +416,7 @@ function initCollapsiblePosts(targets: ParentNode | Element[] = document): void 
   }> = [];
 
   for (const container of containers) {
+    if (container.closest("details:not([open])")) continue;
     const bodyEl = container.querySelector<HTMLElement>("[data-collapsible-body]");
     const proseEl = container.querySelector<HTMLElement>("[data-collapsible-prose]");
     const fadeEl = container.querySelector<HTMLElement>("[data-collapsible-fade]");
@@ -447,6 +448,18 @@ window.addEventListener("resize", () => {
   window.clearTimeout(collapseResizeTimer);
   collapseResizeTimer = window.setTimeout(() => initCollapsiblePosts(document), 150);
 });
+
+// Re-measure collapsible posts inside a <details> when reopened (toggle does not bubble, so capture)
+document.addEventListener(
+  "toggle",
+  (event) => {
+    const el = event.target;
+    if (el instanceof HTMLDetailsElement && el.open) {
+      initCollapsiblePosts(el);
+    }
+  },
+  true,
+);
 
 // Cursor-based infinite scroll for timeline (with click fallback on #btn-load-more)
 const timelineList = document.getElementById("solilu-timeline-list");
