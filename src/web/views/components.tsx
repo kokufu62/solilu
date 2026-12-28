@@ -235,17 +235,11 @@ export function PostCard({
   const isSmallThumb = mediaThumbnailSize === "small";
   const hasVideo = videoCount > 0;
   const mediaGridClass = isSmallThumb
-    ? post.attachments.length === 1
-      ? hasVideo
+    ? hasVideo
+      ? post.attachments.length === 1
         ? "mt-2 grid max-w-[18rem] grid-cols-1 gap-1.5"
-        : "mt-2 grid max-w-[15rem] grid-cols-1 gap-1.5"
-      : hasVideo
-        ? "mt-2 grid max-w-lg grid-cols-2 gap-1.5"
-        : post.attachments.length === 2
-          ? "mt-2 grid max-w-[20rem] grid-cols-2 gap-1.5"
-          : post.attachments.length === 3
-            ? "mt-2 grid max-w-[28rem] grid-cols-3 gap-1.5"
-            : "mt-2 grid max-w-[20rem] grid-cols-2 gap-1.5 sm:max-w-none sm:grid-cols-4"
+        : "mt-2 grid max-w-lg grid-cols-2 gap-1.5"
+      : "mt-2 grid max-w-[20rem] grid-cols-2 gap-1.5 sm:max-w-none sm:grid-cols-4"
     : `mt-2 grid gap-1.5 ${post.attachments.length === 1 ? "grid-cols-1" : "grid-cols-2"}`;
 
   const videoClass = isSmallThumb
@@ -257,11 +251,9 @@ export function PostCard({
       : "h-48 w-full bg-stone-950 object-contain sm:h-56";
 
   const imageClass = isSmallThumb
-    ? post.attachments.length === 1
-      ? "max-h-44 w-full object-cover"
-      : hasVideo
-        ? "h-32 w-full object-cover sm:h-36"
-        : "h-28 w-full object-cover"
+    ? hasVideo
+      ? "h-32 w-full object-cover sm:h-36"
+      : "h-28 w-full object-cover"
     : post.attachments.length === 1
       ? "max-h-96 w-full object-cover"
       : "h-48 w-full object-cover sm:h-56";

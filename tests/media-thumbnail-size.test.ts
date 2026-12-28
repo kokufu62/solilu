@@ -178,11 +178,9 @@ describe("Media thumbnail size setting (large / small)", () => {
     const homeHtml = await (await instance.app.request("https://thumbs.solilu.example/")).text();
     expect(homeHtml).toContain('data-media-size="small"');
     expect(homeHtml).not.toContain('data-media-size="large"');
-    expect(homeHtml).toContain("max-w-[15rem]");
-    expect(homeHtml).toContain("max-h-44 w-full object-cover");
-    expect(homeHtml).toContain("max-w-[20rem]");
-    expect(homeHtml).toContain("max-w-[28rem] grid-cols-3");
-    expect(homeHtml).toContain("max-w-[20rem] grid-cols-2 gap-1.5 sm:max-w-none sm:grid-cols-4");
+    expect(homeHtml).toContain(
+      "mt-2 grid max-w-[20rem] grid-cols-2 gap-1.5 sm:max-w-none sm:grid-cols-4",
+    );
     expect(homeHtml).toContain("h-28 w-full object-cover");
     expect(homeHtml).toContain("max-w-[18rem]");
     expect(homeHtml).toContain("max-h-48 w-full bg-stone-950 object-contain");
@@ -206,7 +204,10 @@ describe("Media thumbnail size setting (large / small)", () => {
       await instance.app.request(`https://thumbs.solilu.example/posts/${oneImg.id}`)
     ).text();
     expect(threadHtml).toContain('data-media-size="small"');
-    expect(threadHtml).toContain("max-w-[15rem]");
+    expect(threadHtml).toContain(
+      "mt-2 grid max-w-[20rem] grid-cols-2 gap-1.5 sm:max-w-none sm:grid-cols-4",
+    );
+    expect(threadHtml).toContain("h-28 w-full object-cover");
 
     // Switching back to large and English locale works
     const saveEnRes = await saveSettings({ locale: "en", media_thumbnail_size: "large" });
