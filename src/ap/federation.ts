@@ -27,7 +27,7 @@ import {
   Undo,
   Update,
 } from "@fedify/fedify/vocab";
-import { and, count, eq, inArray, isNull } from "drizzle-orm";
+import { and, count, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { Temporal } from "temporal-polyfill";
 import { uuidv7 } from "uuidv7";
 import type { AppConfig } from "../config.js";
@@ -40,6 +40,7 @@ import {
   followers,
   followRequests,
   posts,
+  siteSettings,
 } from "../db/schema.js";
 import { createCloudTasksQueueFromConfig } from "../queue/cloud-tasks.js";
 import { APP_USER_AGENT_SOFTWARE, APP_VERSION } from "../version.js";
@@ -808,6 +809,24 @@ async function sendFollowResponseActivity(
 }
 
 /**
+ * Returns total unread follow notifications for the operator:
+ * new followers arrived since `followersLastSeenAt` + pending follow requests awaiting action.
+ */
+export async function getUnreadFollowCount(
+  dbCtx: DatabaseContext,
+  followersLastSeenAt: Date,
+): Promise<number> {
+  const [[newFollowersRow], [pendingRow]] = await Promise.all([
+    dbCtx.db
+      .select({ value: count() })
+      .from(followers)
+      .where(gt(followers.followedAt, followersLastSeenAt)),
+    dbCtx.db.select({ value: count() }).from(followRequests),
+  ]);
+  return Number(newFollowersRow?.value ?? 0) + Number(pendingRow?.value ?? 0);
+}
+
+/**
  * Approves a pending follow request: moves it to `followers` and sends Accept(Follow).
  */
 export async function approveFollowRequest(
@@ -823,6 +842,7 @@ export async function approveFollowRequest(
       .returning();
     if (!req) return null;
 
+    const now = new Date();
     await tx
       .insert(followers)
       .values({
@@ -830,7 +850,7 @@ export async function approveFollowRequest(
         inboxUri: req.inboxUri,
         sharedInboxUri: req.sharedInboxUri,
         domain: req.domain,
-        followedAt: new Date(),
+        followedAt: now,
         consecutiveFailures: 0,
         firstFailureAt: null,
         lastFailureAt: null,
@@ -848,6 +868,15 @@ export async function approveFollowRequest(
           isDead: false,
         },
       });
+
+    // Atomically advance followersLastSeenAt monotonically so operator-approved followers do not self-notify
+    await tx
+      .update(siteSettings)
+      .set({
+        followersLastSeenAt: sql`GREATEST(${siteSettings.followersLastSeenAt}, ${now.toISOString()}::timestamptz)`,
+      })
+      .where(eq(siteSettings.id, 1));
+
     return req;
   });
 

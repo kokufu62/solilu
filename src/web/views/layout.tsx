@@ -25,6 +25,7 @@ export interface LayoutProps {
   activeNav?: ActiveNav;
   filter?: MenuFilterState;
   searchAction?: string;
+  followBadgeCount?: number;
   children: Child;
 }
 
@@ -38,6 +39,7 @@ export function Layout({
   activeNav = "other",
   filter = { q: "", from: "", to: "", sort: "desc" },
   searchAction = "/",
+  followBadgeCount = 0,
   children,
 }: LayoutProps) {
   const locale = normalizeLocale(settings.locale);
@@ -54,6 +56,8 @@ export function Layout({
   const appleTouchIconUrl =
     settings.siteAppIconUrl || settings.siteIconUrl || assetUrl("/icons/icon-192.png");
   const showFab = isAdmin && activeNav !== "compose";
+  const unreadFollowBadge = isAdmin && followBadgeCount > 0 ? followBadgeCount : 0;
+  const unreadFollowBadgeLabel = unreadFollowBadge > 99 ? "99+" : String(unreadFollowBadge);
   const hasAdvancedFilter = Boolean(filter.from || filter.to || filter.sort === "asc");
   const hasAnyFilter = Boolean(filter.q || hasAdvancedFilter);
 
@@ -231,6 +235,15 @@ export function Layout({
                   <circle cx="12" cy="12" r="3" />
                 </svg>
                 <span>{t.adminNav}</span>
+                {unreadFollowBadge > 0 && (
+                  <span
+                    data-admin-nav-badge
+                    aria-label={t.followNotificationsAriaLabel(unreadFollowBadge)}
+                    class="ml-auto inline-flex min-w-5 items-center justify-center rounded-full bg-green-500 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white tabular-nums"
+                  >
+                    {unreadFollowBadgeLabel}
+                  </span>
+                )}
               </a>
             </>
           ) : (
@@ -328,6 +341,7 @@ export function Layout({
                     and: [
                       { href_matches: "/*" },
                       { not: { selector_matches: "[data-smart-back]" } },
+                      { not: { href_matches: "/admin" } },
                       { not: { href_matches: "/admin/logout*" } },
                       { not: { href_matches: "/feed.xml" } },
                       { not: { href_matches: "/rss.xml" } },
@@ -368,14 +382,25 @@ export function Layout({
             <button
               id="btn-menu-open"
               type="button"
-              aria-label={t.openMenu}
+              aria-label={
+                unreadFollowBadge > 0
+                  ? `${t.openMenu} (${t.followNotificationsAriaLabel(unreadFollowBadge)})`
+                  : t.openMenu
+              }
               aria-controls="solilu-drawer"
               aria-expanded="false"
-              class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-green-200/80 bg-green-50/60 text-green-800 transition hover:bg-green-100"
+              class="relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-green-200/80 bg-green-50/60 text-green-800 transition hover:bg-green-100"
             >
               <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
               </svg>
+              {unreadFollowBadge > 0 && (
+                <span
+                  data-menu-badge
+                  aria-hidden="true"
+                  class="pointer-events-none absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-green-500 ring-2 ring-white"
+                />
+              )}
             </button>
           </div>
         </header>

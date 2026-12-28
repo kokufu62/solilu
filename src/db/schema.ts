@@ -29,6 +29,9 @@ export const siteSettings = pgTable("site_settings", {
     .default("public"),
   expandCwByDefault: boolean("expand_cw_by_default").notNull().default(false),
   showSensitiveWithoutCw: boolean("show_sensitive_without_cw").notNull().default(false),
+  followersLastSeenAt: timestamp("followers_last_seen_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
   contactEmail: text("contact_email").notNull().default(""),
   aboutMarkdown: text("about_markdown").notNull().default(""),
   privacyMarkdown: text("privacy_markdown").notNull().default(""),
@@ -188,6 +191,7 @@ export const followers = pgTable(
   (table) => [
     index("followers_domain_idx").on(table.domain),
     index("followers_is_dead_idx").on(table.isDead),
+    index("followers_followed_at_idx").on(table.followedAt),
     index("followers_inbox_uri_idx").on(table.inboxUri),
     index("followers_shared_inbox_uri_idx").on(table.sharedInboxUri),
   ],
