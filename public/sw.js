@@ -1,14 +1,9 @@
-const CACHE_VERSION = "solilu-v39";
+// CACHE_VERSION and APP_SHELL_URLS are injected dynamically by GET /sw.js (src/web/assets.ts).
+const CACHE_VERSION = "__SOLILU_CACHE_VERSION__";
 const APP_SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const PAGES_CACHE = `${CACHE_VERSION}-pages`;
 
-const APP_SHELL_URLS = [
-  "/styles.css?v=39",
-  "/assets/public-client.js?v=39",
-  "/icons/solilu-mark.svg?v=39",
-  "/icons/icon-192.png?v=39",
-  "/icons/icon-512.png?v=39",
-];
+const APP_SHELL_URLS = /* __SOLILU_APP_SHELL_URLS__ */ [];
 
 // Paths and Accept headers that MUST NEVER be cached by the Service Worker (per SPEC.md)
 const EXCLUDED_PATH_PREFIXES = [

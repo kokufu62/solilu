@@ -9,6 +9,7 @@ import { loadConfig, type AppConfig } from "../src/config.js";
 import { createDatabase, type DatabaseContext } from "../src/db/index.js";
 import { actor, blockedDomains, followers, posts } from "../src/db/schema.js";
 import { getActiveFollowerRecipients, recordDeliveryFailure } from "../src/queue/delivery.js";
+import { assetUrl } from "../src/web/assets.js";
 
 function makeTestConfig(): AppConfig {
   return loadConfig({
@@ -926,8 +927,8 @@ describe("ActivityPub protocol, guardrails, GUI, PWA, and feeds", () => {
     const manifest3 = (await (
       await instance.app.request("https://solilu.example/manifest.webmanifest")
     ).json()) as { icons: Array<{ src: string }> };
-    expect(manifest3.icons[0]?.src).toBe("/icons/icon-192.png");
-    expect(manifest3.icons[1]?.src).toBe("/icons/icon-512.png");
-    expect(manifest3.icons[2]?.src).toBe("/icons/icon-maskable-512.png");
+    expect(manifest3.icons[0]?.src).toBe(assetUrl("/icons/icon-192.png"));
+    expect(manifest3.icons[1]?.src).toBe(assetUrl("/icons/icon-512.png"));
+    expect(manifest3.icons[2]?.src).toBe(assetUrl("/icons/icon-maskable-512.png"));
   });
 });
