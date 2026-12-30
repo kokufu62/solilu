@@ -255,6 +255,7 @@ export function AdminComposePage({
 
         <form
           id="solilu-composer-form"
+          autocomplete="off"
           method="post"
           action="/admin/posts"
           enctype="multipart/form-data"
