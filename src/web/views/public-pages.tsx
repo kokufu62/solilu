@@ -162,6 +162,7 @@ export function TimelinePage({
                   expandCwByDefault={settings.expandCwByDefault}
                   showSensitiveWithoutCw={settings.showSensitiveWithoutCw}
                   mediaThumbnailSize={settings.mediaThumbnailSize}
+                  likeCountVisibility={settings.likeCountVisibility}
                   collapseLongPost
                   variant="timeline"
                 />
@@ -245,6 +246,7 @@ export function ThreadPage({
             expandCwByDefault={settings.expandCwByDefault}
             showSensitiveWithoutCw={settings.showSensitiveWithoutCw}
             mediaThumbnailSize={settings.mediaThumbnailSize}
+            likeCountVisibility={settings.likeCountVisibility}
             variant="thread"
           />
         ))}

@@ -39,6 +39,7 @@ import {
   blockedDomains,
   followers,
   followRequests,
+  postLikes,
   posts,
   siteSettings,
 } from "../db/schema.js";
@@ -52,6 +53,7 @@ import {
 import { LocalDevMessageQueue } from "../queue/local-queue.js";
 import {
   decryptSecret,
+  hmacActorForLike,
   importActorKeyPairFromPem,
 } from "../security/crypto.js";
 import {
@@ -80,6 +82,12 @@ function getDomainAndParents(domain: string): string[] {
     candidates.push(parts.slice(i).join("."));
   }
   return candidates;
+}
+
+function extractLocalPostIdFromUri(objectId: URL | null, appOrigin: string): string | null {
+  if (!objectId || objectId.origin !== appOrigin) return null;
+  const match = /^\/posts\/([a-zA-Z0-9_-]{1,64})$/.exec(objectId.pathname);
+  return match?.[1] ?? null;
 }
 
 function wrapHttpsOnlyLoader(inner: DocumentLoader, allowHttp: boolean): DocumentLoader {
@@ -619,30 +627,51 @@ export function createAppFederation(
     .on(Undo, async (ctx, undo) => {
       if (!undo.actorId) return;
       const inner = await undo.getObject(ctx);
-      if (!(inner instanceof Follow)) return;
 
-      const [actorRow] = await dbCtx.db.select().from(actor).limit(1);
-      if (actorRow && inner.objectId) {
-        const expectedActorUri = ctx.getActorUri(actorRow.username).href;
-        if (inner.objectId.href !== expectedActorUri) {
+      if (inner instanceof Follow) {
+        const [actorRow] = await dbCtx.db.select().from(actor).limit(1);
+        if (actorRow && inner.objectId) {
+          const expectedActorUri = ctx.getActorUri(actorRow.username).href;
+          if (inner.objectId.href !== expectedActorUri) {
+            return;
+          }
+        }
+
+        // FEP-fe34 origin verification: Undo actor must share origin & identity with Follow actor
+        const targetActorId = inner.actorId;
+        if (
+          targetActorId &&
+          (targetActorId.origin !== undo.actorId.origin ||
+            targetActorId.href !== undo.actorId.href)
+        ) {
           return;
         }
-      }
 
-      // FEP-fe34 origin verification: Undo actor must share origin & identity with Follow actor
-      const targetActorId = inner.actorId;
-      if (
-        targetActorId &&
-        (targetActorId.origin !== undo.actorId.origin ||
-          targetActorId.href !== undo.actorId.href)
-      ) {
+        await dbCtx.db.transaction(async (tx) => {
+          await tx.delete(followers).where(eq(followers.actorUri, undo.actorId!.href));
+          await tx.delete(followRequests).where(eq(followRequests.actorUri, undo.actorId!.href));
+        });
         return;
       }
 
-      await dbCtx.db.transaction(async (tx) => {
-        await tx.delete(followers).where(eq(followers.actorUri, undo.actorId!.href));
-        await tx.delete(followRequests).where(eq(followRequests.actorUri, undo.actorId!.href));
-      });
+      if (inner instanceof Like || inner instanceof EmojiReact) {
+        // FEP-fe34 origin verification: Undo actor must match inner Like/EmojiReact actor
+        const targetActorId = inner.actorId;
+        if (
+          targetActorId &&
+          (targetActorId.origin !== undo.actorId.origin ||
+            targetActorId.href !== undo.actorId.href)
+        ) {
+          return;
+        }
+        const postId = extractLocalPostIdFromUri(inner.objectId, config.APP_ORIGIN);
+        if (!postId) return;
+
+        const actorHash = hmacActorForLike(undo.actorId.href, config.APP_ENCRYPTION_KEY);
+        await dbCtx.db
+          .delete(postLikes)
+          .where(and(eq(postLikes.postId, postId), eq(postLikes.actorHash, actorHash)));
+      }
     })
     .on(Delete, async (_ctx, del) => {
       if (!del.actorId || !del.objectId) return;
@@ -655,22 +684,99 @@ export function createAppFederation(
         return;
       }
 
-      // Immediately purge follower and any pending follow request when their Actor is deleted
+      const actorHash = hmacActorForLike(del.objectId.href, config.APP_ENCRYPTION_KEY);
+
+      // Immediately purge follower, pending follow request, and anonymous like hashes when their Actor is deleted
       await dbCtx.db.transaction(async (tx) => {
         await tx.delete(followers).where(eq(followers.actorUri, del.objectId!.href));
         await tx.delete(followRequests).where(eq(followRequests.actorUri, del.objectId!.href));
+        await tx.delete(postLikes).where(eq(postLikes.actorHash, actorHash));
       });
     })
+    // External Like & Misskey/Pleroma EmojiReact:
+    // Convert both to anonymous Like count only — NEVER store raw actor URI/username or fetch/cache remote emoji media.
+    .on(Like, async (_ctx, like) => {
+      await recordAnonymousLike(dbCtx, config, like.actorId, like.objectId);
+    })
+    .on(EmojiReact, async (_ctx, react) => {
+      await recordAnonymousLike(dbCtx, config, react.actorId, react.objectId);
+    })
     // STRICT SPEC.md GUARDRAILS:
-    // External Create(Note) (replies/DMs), Update, Like, EmojiReact (_misskey_reaction), Announce:
+    // External Create(Note) (replies/DMs), Update, Announce:
     // Signature verified by Fedify -> return 202 Accepted and discard WITHOUT saving or fetching remote media!
     .on(Create, async () => {})
     .on(Update, async () => {})
-    .on(Like, async () => {})
-    .on(EmojiReact, async () => {})
     .on(Announce, async () => {});
 
   return { federation, queue, localQueue };
+}
+
+/**
+ * Records an anonymous remote Like / Misskey EmojiReact against a local post.
+ * Stores only `(post_id, HMAC-SHA256(actorUri))` for deduplication and Undo support.
+ */
+async function recordAnonymousLike(
+  dbCtx: DatabaseContext,
+  config: AppConfig,
+  actorId: URL | null,
+  objectId: URL | null,
+): Promise<void> {
+  if (!actorId || !objectId) return;
+
+  const postId = extractLocalPostIdFromUri(objectId, config.APP_ORIGIN);
+  if (!postId) return;
+
+  const [actorRow] = await dbCtx.db.select().from(actor).limit(1);
+  if (!actorRow || actorRow.state !== "active") return;
+
+  const actorUri = actorId.href;
+  const domain = actorId.hostname.toLowerCase();
+  const domainCandidates = getDomainAndParents(domain);
+
+  const [blockedDomain, blockedActor, [targetPost]] = await Promise.all([
+    domainCandidates.length > 0
+      ? dbCtx.db
+          .select({ domain: blockedDomains.domain })
+          .from(blockedDomains)
+          .where(inArray(blockedDomains.domain, domainCandidates))
+          .limit(1)
+          .then((r) => r[0] ?? null)
+      : Promise.resolve(null),
+    dbCtx.db
+      .select({ actorUri: blockedActors.actorUri })
+      .from(blockedActors)
+      .where(eq(blockedActors.actorUri, actorUri))
+      .limit(1)
+      .then((r) => r[0] ?? null),
+    dbCtx.db
+      .select({ id: posts.id, visibility: posts.visibility, deletedAt: posts.deletedAt })
+      .from(posts)
+      .where(eq(posts.id, postId))
+      .limit(1),
+  ]);
+
+  if (blockedDomain || blockedActor) return;
+  if (!targetPost || targetPost.deletedAt) return;
+
+  // Followers-only posts only accept likes from active followers
+  if (targetPost.visibility === "followers") {
+    const [followerRow] = await dbCtx.db
+      .select({ actorUri: followers.actorUri })
+      .from(followers)
+      .where(and(eq(followers.actorUri, actorUri), eq(followers.isDead, false)))
+      .limit(1);
+    if (!followerRow) return;
+  }
+
+  const actorHash = hmacActorForLike(actorUri, config.APP_ENCRYPTION_KEY);
+  await dbCtx.db
+    .insert(postLikes)
+    .values({
+      postId: targetPost.id,
+      actorHash,
+      createdAt: new Date(),
+    })
+    .onConflictDoNothing();
 }
 
 /**
@@ -960,6 +1066,9 @@ export async function blockActorAndReject(
       .delete(followRequests)
       .where(eq(followRequests.actorUri, params.actorUri))
       .returning();
+
+    const actorHash = hmacActorForLike(params.actorUri, config.APP_ENCRYPTION_KEY);
+    await tx.delete(postLikes).where(eq(postLikes.actorHash, actorHash));
 
     return removedRequest ?? removedFollower ?? null;
   });

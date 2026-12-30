@@ -1090,7 +1090,7 @@ export function AdminSettingsPage({
               <h3 class="text-[11px] font-bold tracking-wide text-stone-400">
                 {t.settingsGroupTimeline}
               </h3>
-              <div class="grid items-start gap-3 sm:grid-cols-2">
+              <div class="grid gap-3 sm:grid-cols-2">
                 <label class="block text-[11.5px] font-semibold text-stone-500">
                   {t.mediaThumbnailSizeLabel}
                   <select
@@ -1105,28 +1105,45 @@ export function AdminSettingsPage({
                     </option>
                   </select>
                 </label>
-                <div class="space-y-2 sm:pt-5">
-                  <label class="flex cursor-pointer items-start gap-2 text-xs text-stone-700">
-                    <input
-                      type="checkbox"
-                      name="expand_cw_by_default"
-                      value="1"
-                      checked={settings.expandCwByDefault}
-                      class="mt-0.5 shrink-0 accent-green-600"
-                    />
-                    <span>{t.expandCwByDefaultLabel}</span>
-                  </label>
-                  <label class="flex cursor-pointer items-start gap-2 text-xs text-stone-700">
-                    <input
-                      type="checkbox"
-                      name="show_sensitive_without_cw"
-                      value="1"
-                      checked={settings.showSensitiveWithoutCw}
-                      class="mt-0.5 shrink-0 accent-green-600"
-                    />
-                    <span>{t.showSensitiveWithoutCwLabel}</span>
-                  </label>
-                </div>
+                <label class="block text-[11.5px] font-semibold text-stone-500">
+                  {t.likeCountVisibilityLabel}
+                  <select
+                    name="like_count_visibility"
+                    class="solilu-select solilu-air-input mt-1.5 w-full cursor-pointer rounded-xl py-2 text-sm text-stone-700"
+                  >
+                    <option value="public" selected={settings.likeCountVisibility === "public"}>
+                      {t.likeCountVisibilityPublic}
+                    </option>
+                    <option value="admin" selected={settings.likeCountVisibility === "admin"}>
+                      {t.likeCountVisibilityAdmin}
+                    </option>
+                    <option value="hidden" selected={settings.likeCountVisibility === "hidden"}>
+                      {t.likeCountVisibilityHidden}
+                    </option>
+                  </select>
+                </label>
+              </div>
+              <div class="flex flex-wrap gap-x-5 gap-y-2 pt-0.5">
+                <label class="flex cursor-pointer items-center gap-2 text-xs text-stone-700">
+                  <input
+                    type="checkbox"
+                    name="expand_cw_by_default"
+                    value="1"
+                    checked={settings.expandCwByDefault}
+                    class="shrink-0 accent-green-600"
+                  />
+                  <span>{t.expandCwByDefaultLabel}</span>
+                </label>
+                <label class="flex cursor-pointer items-center gap-2 text-xs text-stone-700">
+                  <input
+                    type="checkbox"
+                    name="show_sensitive_without_cw"
+                    value="1"
+                    checked={settings.showSensitiveWithoutCw}
+                    class="shrink-0 accent-green-600"
+                  />
+                  <span>{t.showSensitiveWithoutCwLabel}</span>
+                </label>
               </div>
             </div>
 

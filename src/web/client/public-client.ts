@@ -493,6 +493,58 @@ document.addEventListener("click", async (event) => {
     return;
   }
 
+  // 2b. Operator self-like toggle button
+  const likeBtn = target.closest<HTMLButtonElement>("[data-toggle-like]");
+  if (likeBtn) {
+    const postId = likeBtn.dataset.toggleLike;
+    const csrfToken = likeBtn.dataset.csrfToken ?? "";
+    if (!postId || !csrfToken || likeBtn.dataset.likeBusy === "1") return;
+    likeBtn.dataset.likeBusy = "1";
+    try {
+      const res = await fetch(`/admin/posts/${encodeURIComponent(postId)}/like`, {
+        method: "POST",
+        headers: {
+          "X-CSRF-Token": csrfToken,
+          "X-Solilu-Ajax": "1",
+          Accept: "application/json",
+        },
+        credentials: "same-origin",
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as { ok?: boolean; liked?: boolean; likeCount?: number };
+      if (!data.ok || typeof data.liked !== "boolean" || typeof data.likeCount !== "number") {
+        throw new Error("Invalid response");
+      }
+      const nextLiked = data.liked;
+      const nextCount = data.likeCount;
+      document
+        .querySelectorAll<HTMLButtonElement>(
+          `button[data-toggle-like="${CSS.escape(postId)}"]`,
+        )
+        .forEach((btn) => {
+          btn.dataset.liked = nextLiked ? "1" : "0";
+          btn.dataset.likeCount = String(nextCount);
+          btn.setAttribute("aria-pressed", nextLiked ? "true" : "false");
+          btn.setAttribute("aria-label", nextLiked ? cm.unlikePost : cm.likePost);
+          btn.title = nextCount > 0 ? cm.likesCount(nextCount) : cm.likePost;
+          btn.classList.toggle("text-green-700", nextLiked);
+          btn.classList.toggle("text-stone-400", !nextLiked);
+          const icon = btn.querySelector<SVGElement>("[data-like-icon]");
+          icon?.setAttribute("fill", nextLiked ? "currentColor" : "none");
+          const label = btn.querySelector<HTMLElement>("[data-like-count-label]");
+          if (label) {
+            label.textContent = nextCount > 0 ? String(nextCount) : "";
+            label.classList.toggle("hidden", nextCount <= 0);
+          }
+        });
+    } catch {
+      showToast(cm.networkError);
+    } finally {
+      delete likeBtn.dataset.likeBusy;
+    }
+    return;
+  }
+
   // 3. Open / close generic <dialog>
   const openDialogBtn = target.closest<HTMLElement>("[data-open-dialog]");
   if (openDialogBtn) {
