@@ -37,7 +37,9 @@ describe("i18n (Japanese / English) & Timezone support", () => {
     expect(settings?.locale).toBe("en");
     expect(settings?.timezone).toBe("UTC");
     expect(settings?.aboutMarkdown).toContain("## About This Site");
+    expect(settings?.aboutMarkdown).toContain("anonymous count");
     expect(settings?.privacyMarkdown).toContain("## Privacy Policy");
+    expect(settings?.privacyMarkdown).toContain("HMAC-SHA256");
 
     const { app } = createApp(dbCtx, config);
 

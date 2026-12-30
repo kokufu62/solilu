@@ -1025,6 +1025,7 @@ export async function deleteAndFederatePost(
   await dbCtx.db.transaction(async (tx) => {
     await tx.update(posts).set({ deletedAt }).where(eq(posts.id, postId));
     await tx.delete(postAttachments).where(eq(postAttachments.postId, postId));
+    await tx.delete(postLikes).where(eq(postLikes.postId, postId));
   });
 
   if (mediaStorage && existing.attachments.length > 0) {

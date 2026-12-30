@@ -89,16 +89,18 @@ const DEFAULT_ABOUT_MD_JA = `## このサイトについて
 * 新規ユーザー登録は行っていません。
 * フォロワー一覧は非公開であり、外部に公開・共有しません。
 * フォロワー限定投稿は本サイトの公開画面には表示されず、ActivityPub 経由でフォロワー宛にのみ配信・提供されます。
-* 他サーバーからのリプライ・ダイレクトメッセージ・リアクション（Like / 絵文字リアクション）・ブースト（Announce）は受信しても保存・表示しません。
+* 他サーバーからのリプライ・ダイレクトメッセージ・ブースト（Announce）は受信しても保存・表示しません。
+* 他サーバーからのいいね（Like）・絵文字リアクションは、送信元のアカウント情報や絵文字種別を保存せず、匿名カウントとしてのみ集計します（誰がいいねしたかは管理画面を含め一切表示されません。いいね数の表示有無はサイト設定に従います）。
 * 投稿内の外部 URL に対する自動リンクプレビュー（OGP クロール）は行っていません。
-* 迷惑行為や規約違反が確認されたドメインについては、運営者の判断によりドメインブロックを行う場合があります。`;
+* 迷惑行為や規約違反が確認されたドメイン・アカウントについては、運営者の判断によりブロックを行う場合があります。`;
 
 const DEFAULT_PRIVACY_MD_JA = `## プライバシーポリシー
 
 ### 1. 取得する情報と利用目的
 * **フォロワー情報（Actor URI・Inbox URL 等）**：投稿を連合先サーバーへプッシュ配信する目的、フォロワー限定投稿のアクセス検証、およびフォローの承認・拒否・解除・ブロック管理の目的のみに保持し、外部へ公開しません。フォローの拒否・解除を行った場合、\`Undo(Follow)\` または \`Delete(Actor)\` を受信した場合、あるいはドメイン・アカウントブロックを行った場合は速やかにデータベースから削除します（ブロック判定用の最小限の識別子を除く）。
+* **いいね・リアクションの匿名集計データ**：他サーバーから受信した \`Like\` や絵文字リアクションは、重複カウント防止および取り消し処理の目的でのみ、送信元 Actor URI をサーバー固有の鍵で不可逆ハッシュ化（HMAC-SHA256）した値と対象投稿 ID を保持します。元のアカウント情報・ユーザー名・絵文字種別は保存せず、ハッシュから元のアカウントを復元することもできません。取り消し（\`Undo\`）または \`Delete(Actor)\` を受信した場合、対象アカウントをブロックした場合、あるいは対象投稿を削除した場合は速やかにデータベースから削除します。
 * **アクセスログ**：障害対応・不正アクセス防御のために、サーバーまたはホスティング基盤側で IP アドレス等を一時的に記録する場合がありますが、短期ローテーションにより自動削除されます。
-* **Cookie・ブラウザキャッシュ・外部解析**：広告 SDK・外部トラッキングタグ・追跡用 Cookie は使用していません（Cookie は運営者のログインセッション管理のみに使用します）。また、PWA 対応のため公開ページや静的ファイルがお使いのブラウザの Service Worker に一時キャッシュされる場合があります。
+* **Cookie・ブラウザキャッシュ・外部解析**：広告 SDK・外部トラッキングタグ・追跡用 Cookie は使用していません（Cookie は運営者のログインセッション管理および投稿下書きの制御のみに使用します）。また、PWA 対応のため公開ページや静的ファイルがお使いのブラウザの Service Worker に一時キャッシュされる場合があります。
 
 ### 2. ActivityPub 配信と越境移転・削除の限界
 * 本サイトの投稿（公開投稿・フォロワー限定投稿）は ActivityPub プロトコルにより、国内外のフォロワー所属サーバーへプッシュ配信（越境移転）されます。
@@ -115,16 +117,18 @@ This site is a single-author ActivityPub microblog powered by **solilu**.
 * Open user registration is disabled.
 * The followers list is private and is never publicly disclosed or shared.
 * Followers-only posts are hidden from public pages on this site and are delivered or served via ActivityPub exclusively to verified followers.
-* External replies, direct messages, reactions (Likes / Emoji reactions), and boosts (Announces) from remote servers are discarded and are neither stored nor displayed.
+* External replies, direct messages, and boosts (Announces) from remote servers are discarded and are neither stored nor displayed.
+* Likes and emoji reactions from remote servers are aggregated only as an anonymous count without storing sender account details or emoji types (who liked a post is never displayed, even in the operator dashboard; whether counts are displayed depends on site settings).
 * External URLs in posts are not automatically crawled for link previews (OGP).
-* Domains engaging in abuse or policy violations may be blocked at the operator's discretion.`;
+* Domains or accounts engaging in abuse or policy violations may be blocked at the operator's discretion.`;
 
 const DEFAULT_PRIVACY_MD_EN = `## Privacy Policy
 
 ### 1. Information Collected & Purpose
 * **Follower Information (Actor URI, Inbox URL, etc.)**: Retained solely to deliver posts to remote servers via ActivityPub, verify access to followers-only posts, and manage follow approval, rejection, removal, and blocks; never exposed publicly. Records are promptly deleted from the database upon follow rejection or removal, receiving \`Undo(Follow)\` or \`Delete(Actor)\`, or when a domain or account is blocked (excluding minimal identifiers retained to enforce blocks).
+* **Anonymous Like & Reaction Counts**: For \`Like\` and emoji reaction activities received from remote servers, only an irreversible server-keyed hash (HMAC-SHA256) of the sender's Actor URI and the target post ID are stored solely to prevent duplicate counting and process removals. Original account URIs, usernames, and emoji types are never stored and cannot be reconstructed from the hash. Records are promptly deleted upon receiving \`Undo\` or \`Delete(Actor)\`, blocking the account, or deleting the target post.
 * **Access Logs**: IP addresses and request metadata may be temporarily logged by the server or hosting infrastructure for troubleshooting and abuse prevention, and are automatically rotated and deleted after a short retention period.
-* **Cookies, Browser Cache & Third-Party Analytics**: This site does not use advertising SDKs, external tracking scripts, or tracking cookies (cookies are used strictly for the operator's login session). For PWA support, public pages and static assets may be cached locally in your browser by the Service Worker.
+* **Cookies, Browser Cache & Third-Party Analytics**: This site does not use advertising SDKs, external tracking scripts, or tracking cookies (cookies are used strictly for operator login session management and local draft clearing). For PWA support, public pages and static assets may be cached locally in your browser by the Service Worker.
 
 ### 2. ActivityPub Federation & Limitations on Deletion
 * Posts published on this site (both public and followers-only) are federated (pushed across borders) to followers' servers via the ActivityPub protocol.
