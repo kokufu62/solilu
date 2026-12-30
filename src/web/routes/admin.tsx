@@ -16,6 +16,7 @@ import {
   MAX_POST_MARKDOWN_LEN,
   createAndFederatePost,
   deleteAndFederatePost,
+  findRemainingThreadPostId,
   getPostWithAttachments,
   updateAndFederatePost,
 } from "../../ap/posts.js";
@@ -1198,6 +1199,29 @@ export function registerAdminRoutes(
     }
   });
 
+  adminApp.get("/posts/:id/data", async (c) => {
+    const post = await getPostWithAttachments(dbCtx, c.req.param("id"));
+    if (!post || post.deletedAt) {
+      return c.json({ error: "Not found" }, 404);
+    }
+    c.header("Cache-Control", "no-store, private");
+    return c.json({
+      id: post.id,
+      contentMarkdown: post.contentMarkdown,
+      cwSummary: post.cwSummary ?? "",
+      isSensitive: post.isSensitive,
+      visibility: post.visibility,
+      attachmentsCount: post.attachments.length,
+      attachments: post.attachments.map((att) => ({
+        id: att.id,
+        publicUrl: att.publicUrl,
+        posterUrl: att.posterUrl ?? null,
+        mediaType: att.mediaType,
+        altText: att.altText,
+      })),
+    });
+  });
+
   adminApp.get("/posts/:id/edit", async (c) => {
     const session = c.get("adminSession");
     const base = c.get("adminPageBase");
@@ -1230,8 +1254,18 @@ export function registerAdminRoutes(
 
   adminApp.post("/posts/:id/edit", async (c) => {
     const session = c.get("adminSession");
-    const form = await c.req.parseBody();
-    if (!verifyCsrfRequest(c, config, session, String(form.csrf_token ?? ""))) {
+    const form = await c.req.parseBody({ all: true });
+    const firstStr = (val: unknown): string => {
+      if (Array.isArray(val)) return String(val[0] ?? "");
+      return String(val ?? "");
+    };
+    const strList = (val: unknown): string[] => {
+      if (Array.isArray(val)) return val.map((v) => String(v ?? ""));
+      if (val !== undefined) return [String(val ?? "")];
+      return [];
+    };
+
+    if (!verifyCsrfRequest(c, config, session, firstStr(form.csrf_token))) {
       return c.text("Invalid CSRF token", 403);
     }
 
@@ -1241,28 +1275,239 @@ export function registerAdminRoutes(
       return c.notFound();
     }
 
-    const contentMarkdown = normalizeLineEndings(String(form.content_markdown ?? ""));
+    const [settings, [actorRow]] = await Promise.all([
+      getOrDefaultSiteSettings(dbCtx),
+      dbCtx.db.select().from(actor).limit(1),
+    ]);
+    const t = getMessages(settings.locale);
+
+    if (!actorRow || actorRow.state !== "active") {
+      return c.text("Cannot update post in current state", 409);
+    }
+
+    const contentMarkdown = normalizeLineEndings(firstStr(form.content_markdown));
+    const hasAttachmentEdits = firstStr(form.edit_attachments_present) === "1";
+
+    // Parse pre-uploaded media tokens (from client-side video uploader)
+    const rawTokens = strList(form.uploaded_media_tokens);
+    const rawTokenAlts = strList(form.uploaded_media_alts);
+    const preUploadedAttachments: Array<{
+      payload: UploadedMediaTokenPayload;
+      alt: string;
+    }> = [];
+    const seenPreUploadedPaths = new Set<string>();
+    for (let i = 0; i < rawTokens.length && preUploadedAttachments.length < 4; i++) {
+      const tokenStr = rawTokens[i]?.trim();
+      if (!tokenStr) continue;
+      const decoded = decodeUploadedMediaToken(
+        tokenStr,
+        session.actorId,
+        config.APP_ENCRYPTION_KEY,
+      );
+      if (!decoded) {
+        return c.text(t.flashInvalidMedia, 400);
+      }
+      if (seenPreUploadedPaths.has(decoded.storagePath)) continue;
+      seenPreUploadedPaths.add(decoded.storagePath);
+      preUploadedAttachments.push({ payload: decoded, alt: rawTokenAlts[i] ?? "" });
+    }
+
+    const cleanupPreUploaded = async () => {
+      const keys: string[] = [];
+      for (const pre of preUploadedAttachments) {
+        keys.push(pre.payload.storagePath);
+        if (pre.payload.posterStoragePath) keys.push(pre.payload.posterStoragePath);
+      }
+      if (keys.length > 0) {
+        await Promise.allSettled(keys.map((k) => mediaStorage.delete(k)));
+      }
+    };
+
     if (contentMarkdown.length > MAX_POST_MARKDOWN_LEN) {
-      const settings = await getOrDefaultSiteSettings(dbCtx);
-      const t = getMessages(settings.locale);
+      await cleanupPreUploaded();
       return c.text(t.postTooLong(MAX_POST_MARKDOWN_LEN), 400);
     }
-    if (!contentMarkdown.trim() && existing.attachments.length === 0) {
+
+    let attachmentsUpdate:
+      | {
+          keep: Array<{ id: string; altText: string }>;
+          added: Array<{
+            storagePath: string;
+            publicUrl: string;
+            mediaType: string;
+            altText: string;
+            width: number;
+            height: number;
+            blurhash: string | null;
+            posterStoragePath?: string | null;
+            posterUrl?: string | null;
+          }>;
+        }
+      | undefined;
+
+    const uploadedKeys: string[] = [];
+
+    if (hasAttachmentEdits) {
+      const existingAttIdSet = new Set(existing.attachments.map((a) => a.id));
+      const rawKeepIds = strList(form.keep_attachment_ids);
+      const rawKeepAlts = strList(form.keep_attachment_alts);
+      const keptList: Array<{ id: string; altText: string }> = [];
+      const seenKeepIds = new Set<string>();
+      for (let i = 0; i < rawKeepIds.length && keptList.length < 4; i++) {
+        const kid = rawKeepIds[i]?.trim();
+        if (!kid || seenKeepIds.has(kid) || !existingAttIdSet.has(kid)) continue;
+        seenKeepIds.add(kid);
+        keptList.push({ id: kid, altText: rawKeepAlts[i] ?? "" });
+      }
+
+      const maxAddedSlots = Math.max(0, 4 - keptList.length);
+      const validPreUploaded = preUploadedAttachments.slice(0, maxAddedSlots);
+      const droppedPreUploaded = preUploadedAttachments.slice(maxAddedSlots);
+      if (droppedPreUploaded.length > 0) {
+        const dropKeys: string[] = [];
+        for (const d of droppedPreUploaded) {
+          dropKeys.push(d.payload.storagePath);
+          if (d.payload.posterStoragePath) dropKeys.push(d.payload.posterStoragePath);
+        }
+        await Promise.allSettled(dropKeys.map((k) => mediaStorage.delete(k)));
+      }
+
+      const rawMediaFields = [
+        ...(Array.isArray(form.images) ? form.images : form.images ? [form.images] : []),
+        ...(Array.isArray(form.image) ? form.image : form.image ? [form.image] : []),
+        ...(Array.isArray(form.media) ? form.media : form.media ? [form.media] : []),
+      ];
+      const rawAlts =
+        form.image_alts !== undefined
+          ? strList(form.image_alts)
+          : form.image_alt !== undefined
+            ? [firstStr(form.image_alt)]
+            : [];
+
+      const remainingDirectSlots = Math.max(0, maxAddedSlots - validPreUploaded.length);
+      const pairedFiles: Array<{ file: File; alt: string }> = [];
+      for (let i = 0; i < rawMediaFields.length && pairedFiles.length < remainingDirectSlots; i++) {
+        const candidate = rawMediaFields[i];
+        if (candidate instanceof File && candidate.size > 0) {
+          pairedFiles.push({ file: candidate, alt: rawAlts[i] ?? "" });
+        }
+      }
+
+      const totalAfter = keptList.length + validPreUploaded.length + pairedFiles.length;
+      if (!contentMarkdown.trim() && totalAfter === 0) {
+        await cleanupPreUploaded();
+        return c.text(t.flashPostEmpty, 400);
+      }
+
+      const processedFiles: Array<{
+        buffer: Buffer;
+        mediaType: string;
+        extension: string;
+        width: number;
+        height: number;
+        blurhash: string | null;
+        alt: string;
+      }> = [];
+      try {
+        for (const { file, alt } of pairedFiles) {
+          const rawBuf = Buffer.from(await file.arrayBuffer());
+          if (isVideoMimeType(file.type)) {
+            const processed = await processUploadedVideo(rawBuf, file.type);
+            processedFiles.push({
+              buffer: processed.buffer,
+              mediaType: processed.mediaType,
+              extension: processed.extension,
+              width: processed.width,
+              height: processed.height,
+              blurhash: null,
+              alt,
+            });
+          } else {
+            const processed = await processUploadedImage(rawBuf, file.type);
+            processedFiles.push({
+              buffer: processed.buffer,
+              mediaType: processed.mediaType,
+              extension: processed.extension,
+              width: processed.width,
+              height: processed.height,
+              blurhash: processed.blurhash,
+              alt,
+            });
+          }
+        }
+      } catch (err) {
+        console.warn("[solilu] Media upload validation failed on edit:", err);
+        await cleanupPreUploaded();
+        return c.text(t.flashInvalidMedia, 400);
+      }
+
+      for (const pre of validPreUploaded) {
+        uploadedKeys.push(pre.payload.storagePath);
+        if (pre.payload.posterStoragePath) uploadedKeys.push(pre.payload.posterStoragePath);
+      }
+
+      const addedList: NonNullable<typeof attachmentsUpdate>["added"] = [];
+      try {
+        for (const item of processedFiles) {
+          const storageKey = `posts/${uuidv7()}.${item.extension}`;
+          const stored = await mediaStorage.put(storageKey, item.buffer, item.mediaType);
+          uploadedKeys.push(stored.storagePath);
+          addedList.push({
+            storagePath: stored.storagePath,
+            publicUrl: stored.publicUrl,
+            mediaType: item.mediaType,
+            altText: item.alt,
+            width: item.width,
+            height: item.height,
+            blurhash: item.blurhash,
+          });
+        }
+        for (const { payload, alt } of validPreUploaded) {
+          addedList.push({
+            storagePath: payload.storagePath,
+            publicUrl: payload.publicUrl,
+            mediaType: payload.mediaType,
+            altText: alt,
+            width: payload.width,
+            height: payload.height,
+            blurhash: payload.blurhash,
+            posterStoragePath: payload.posterStoragePath,
+            posterUrl: payload.posterUrl,
+          });
+        }
+      } catch (err) {
+        await Promise.allSettled(uploadedKeys.map((k) => mediaStorage.delete(k)));
+        console.error("[solilu] Failed to store media on post edit:", err);
+        return c.text(t.flashInvalidMedia, 500);
+      }
+
+      attachmentsUpdate = { keep: keptList, added: addedList };
+    } else if (!contentMarkdown.trim() && existing.attachments.length === 0) {
       return c.text("Post must contain text or at least one image", 400);
     }
 
+    const sensitiveVal = firstStr(form.is_sensitive);
     try {
-      await updateAndFederatePost(dbCtx, config, federation, postId, {
-        contentMarkdown,
-        cwSummary: String(form.cw_summary ?? "").trim() || null,
-        isSensitive: form.is_sensitive === "1" || form.is_sensitive === "on",
-      });
+      await updateAndFederatePost(
+        dbCtx,
+        config,
+        federation,
+        postId,
+        {
+          contentMarkdown,
+          cwSummary: firstStr(form.cw_summary).trim() || null,
+          isSensitive: sensitiveVal === "1" || sensitiveVal === "on",
+          attachmentsUpdate,
+        },
+        mediaStorage,
+      );
     } catch (err) {
+      await Promise.allSettled(uploadedKeys.map((k) => mediaStorage.delete(k)));
       console.error("[solilu] Failed to update post:", err);
       return c.text("Cannot update post in current state", 409);
     }
 
-    const returnTo = sanitizeReturnTo(String(form.return_to ?? ""), `/posts/${postId}`);
+    const returnTo = sanitizeReturnTo(firstStr(form.return_to), `/posts/${postId}`);
     return c.redirect(returnTo);
   });
 
@@ -1274,6 +1519,7 @@ export function registerAdminRoutes(
     }
 
     const postId = c.req.param("id");
+    const existing = await getPostWithAttachments(dbCtx, postId);
     try {
       await deleteAndFederatePost(dbCtx, config, federation, postId, mediaStorage);
     } catch (err) {
@@ -1282,8 +1528,21 @@ export function registerAdminRoutes(
     }
 
     const requestedReturn = sanitizeReturnTo(String(form.return_to ?? ""), "/");
-    // If deleting the exact post currently being viewed, fall back to timeline to avoid 404
-    const finalReturn = requestedReturn === `/posts/${postId}` ? "/" : requestedReturn;
+    let isViewingDeletedPost = false;
+    try {
+      const parsedReturn = new URL(requestedReturn, "https://solilu.invalid");
+      isViewingDeletedPost = parsedReturn.pathname === `/posts/${postId}`;
+    } catch {
+      isViewingDeletedPost = requestedReturn === `/posts/${postId}`;
+    }
+
+    let finalReturn = requestedReturn;
+    if (isViewingDeletedPost) {
+      const remainingId = existing
+        ? await findRemainingThreadPostId(dbCtx, existing)
+        : null;
+      finalReturn = remainingId ? `/posts/${remainingId}` : "/";
+    }
     return c.redirect(finalReturn);
   });
 

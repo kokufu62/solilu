@@ -152,6 +152,7 @@ export function getDefaultLegalMarkdown(locale: SupportedLocale): {
 export interface Messages {
   // Common
   close: string;
+  cancel: string;
   save: string;
   add: string;
   edit: string;
@@ -218,6 +219,7 @@ export interface Messages {
   attachedVideosCount: (count: number) => string;
   postTooLong: (max: number) => string;
   thread: string;
+  threadHasReplies: (count: number) => string;
   copyUrl: string;
   followersOnly: string;
   sensitive: string;
@@ -248,6 +250,8 @@ export interface Messages {
   contentPlaceholder: string;
   contentAriaLabel: string;
   addImagesAriaLabel: string;
+  altModalTitle: string;
+  altPlaceholder: string;
   visibilityAriaLabel: string;
   visibilityPublic: string;
   visibilityFollowers: string;
@@ -299,7 +303,12 @@ export interface Messages {
   bio: string;
   avatar: string;
   headerImage: string;
+  tapToChangeImages: string;
   siteSettingsHeading: string;
+  settingsGroupBasic: string;
+  settingsGroupAppearance: string;
+  settingsGroupIcons: string;
+  settingsGroupTimeline: string;
   siteName: string;
   contactEmail: string;
   siteDescription: string;
@@ -364,6 +373,7 @@ export interface Messages {
 
 const JA_MESSAGES: Messages = {
   close: "閉じる",
+  cancel: "キャンセル",
   save: "保存",
   add: "追加",
   edit: "編集",
@@ -427,6 +437,7 @@ const JA_MESSAGES: Messages = {
   attachedVideosCount: (count) => `動画 ${count} 件`,
   postTooLong: (max) => `本文は ${max.toLocaleString("ja-JP")} 文字以内で入力してください。`,
   thread: "スレッド",
+  threadHasReplies: (count) => `スレッド (${count})`,
   copyUrl: "URLをコピー",
   followersOnly: "フォロワー限定",
   sensitive: "センシティブ",
@@ -455,6 +466,8 @@ const JA_MESSAGES: Messages = {
   contentPlaceholder: "いまどうしてる？",
   contentAriaLabel: "本文",
   addImagesAriaLabel: "画像・動画を追加（最大4件）",
+  altModalTitle: "代替テキスト (ALT)",
+  altPlaceholder: "画像や動画の説明を入力（任意）",
   visibilityAriaLabel: "公開範囲",
   visibilityPublic: "🌐 パブリック",
   visibilityFollowers: "🔒 フォロワー",
@@ -505,7 +518,12 @@ const JA_MESSAGES: Messages = {
   bio: "自己紹介",
   avatar: "アイコン",
   headerImage: "ヘッダー",
+  tapToChangeImages: "タップして画像を変更",
   siteSettingsHeading: "サイト設定",
+  settingsGroupBasic: "基本情報",
+  settingsGroupAppearance: "外観・テーマ",
+  settingsGroupIcons: "アイコン",
+  settingsGroupTimeline: "タイムライン表示",
   siteName: "サイト名",
   contactEmail: "連絡先メール",
   siteDescription: "説明",
@@ -578,6 +596,7 @@ const JA_MESSAGES: Messages = {
 
 const EN_MESSAGES: Messages = {
   close: "Close",
+  cancel: "Cancel",
   save: "Save",
   add: "Add",
   edit: "Edit",
@@ -641,6 +660,7 @@ const EN_MESSAGES: Messages = {
   attachedVideosCount: (count) => (count === 1 ? "1 video" : `${count} videos`),
   postTooLong: (max) => `Post content must be ${max.toLocaleString("en-US")} characters or fewer.`,
   thread: "Thread",
+  threadHasReplies: (count) => `Thread (${count})`,
   copyUrl: "Copy URL",
   followersOnly: "Followers only",
   sensitive: "Sensitive",
@@ -669,6 +689,8 @@ const EN_MESSAGES: Messages = {
   contentPlaceholder: "What's on your mind?",
   contentAriaLabel: "Post content",
   addImagesAriaLabel: "Add images or videos (up to 4)",
+  altModalTitle: "Alt text (ALT)",
+  altPlaceholder: "Describe this image or video (optional)",
   visibilityAriaLabel: "Visibility",
   visibilityPublic: "🌐 Public",
   visibilityFollowers: "🔒 Followers",
@@ -720,7 +742,12 @@ const EN_MESSAGES: Messages = {
   bio: "Bio",
   avatar: "Avatar",
   headerImage: "Header",
+  tapToChangeImages: "Tap image to change",
   siteSettingsHeading: "Site Settings",
+  settingsGroupBasic: "General",
+  settingsGroupAppearance: "Appearance & Theme",
+  settingsGroupIcons: "Icons",
+  settingsGroupTimeline: "Timeline Display",
   siteName: "Site name",
   contactEmail: "Contact email",
   siteDescription: "Description",

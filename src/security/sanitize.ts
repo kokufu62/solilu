@@ -133,3 +133,101 @@ export function sanitizePlainText(input: string, maxLength = 500): string {
     .trim()
     .slice(0, maxLength);
 }
+
+const PROFILE_URL_REGEX = /https?:\/\/[^\s<>"'`\u3000]+/gi;
+const TRAILING_URL_PUNCT_REGEX = /[.,!?;:'"」』）】〉》〕\]]+$/;
+
+function escapeHtmlBasic(str: string): string {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function splitUrlTrailingPunctuation(rawUrl: string): { url: string; trailing: string } {
+  let url = rawUrl;
+  let trailing = "";
+
+  // Strip balanced/unbalanced trailing punctuation carefully
+  while (url.length > 0) {
+    const punctMatch = TRAILING_URL_PUNCT_REGEX.exec(url);
+    if (punctMatch) {
+      trailing = punctMatch[0] + trailing;
+      url = url.slice(0, -punctMatch[0].length);
+      continue;
+    }
+    if (url.endsWith(")")) {
+      const opens = (url.match(/\(/g) ?? []).length;
+      const closes = (url.match(/\)/g) ?? []).length;
+      if (closes > opens) {
+        trailing = ")" + trailing;
+        url = url.slice(0, -1);
+        continue;
+      }
+    }
+    break;
+  }
+
+  return { url, trailing };
+}
+
+/**
+ * Renders an operator profile bio (plain text with newlines) into safe HTML
+ * with automatic clickable links for http(s) URLs.
+ */
+export function renderProfileSummaryHtml(summary: string): string {
+  if (!summary) return "";
+  const normalized = summary.replace(/\r\n?/g, "\n");
+  let result = "";
+  let lastIndex = 0;
+
+  for (const match of normalized.matchAll(PROFILE_URL_REGEX)) {
+    const matchIndex = match.index ?? 0;
+    const rawMatched = match[0];
+    if (matchIndex > lastIndex) {
+      result += escapeHtmlBasic(normalized.slice(lastIndex, matchIndex));
+    }
+
+    const { url, trailing } = splitUrlTrailingPunctuation(rawMatched);
+    let safeHref: string | null = null;
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+        safeHref = parsed.href;
+      }
+    } catch {
+      safeHref = null;
+    }
+
+    if (safeHref) {
+      const displayLabel = url.replace(/^https?:\/\//i, "").replace(/\/$/, "");
+      result += `<a href="${escapeHtmlBasic(safeHref)}" target="_blank" rel="me nofollow noopener noreferrer" class="text-green-700 underline decoration-green-300/80 underline-offset-2 hover:text-green-900 break-all">${escapeHtmlBasic(displayLabel || url)}</a>`;
+    } else {
+      result += escapeHtmlBasic(url);
+    }
+
+    if (trailing) {
+      result += escapeHtmlBasic(trailing);
+    }
+    lastIndex = matchIndex + rawMatched.length;
+  }
+
+  if (lastIndex < normalized.length) {
+    result += escapeHtmlBasic(normalized.slice(lastIndex));
+  }
+
+  const withBreaks = result.replace(/\n/g, "<br>");
+
+  return sanitizeHtml(withBreaks, {
+    allowedTags: ["a", "br"],
+    allowedAttributes: {
+      a: ["href", "target", "rel", "class"],
+    },
+    allowedSchemes: ["https", "http"],
+    allowedSchemesByTag: {
+      a: ["https", "http"],
+    },
+  });
+}
