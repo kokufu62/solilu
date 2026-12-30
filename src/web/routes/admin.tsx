@@ -57,6 +57,7 @@ import {
   normalizeLocale,
   normalizeTimezone,
 } from "../../i18n/index.js";
+import { getAppLogger } from "../../logging.js";
 import {
   ALLOWED_VIDEO_MIME_TYPES,
   MAX_VIDEO_UPLOAD_BYTES,
@@ -270,6 +271,8 @@ function extractManagedMediaKey(
   return key && key.startsWith(allowedPrefix) ? key : null;
 }
 
+const adminLogger = getAppLogger("admin");
+
 export function registerAdminRoutes(
   app: Hono,
   dbCtx: DatabaseContext,
@@ -321,7 +324,7 @@ export function registerAdminRoutes(
       const result = await startPasskeyRegistration(dbCtx, config);
       return c.json(result);
     } catch (err) {
-      console.error("[solilu] Passkey registration options error:", err);
+      adminLogger.error("Passkey registration options error: {error}", { error: err });
       return c.json({ error: "Failed to start Passkey registration" }, 400);
     }
   });
@@ -376,7 +379,7 @@ export function registerAdminRoutes(
 
       return c.json({ ok: true, credentialId: verified.credentialId });
     } catch (err) {
-      console.error("[solilu] Passkey registration verification error:", err);
+      adminLogger.error("Passkey registration verification error: {error}", { error: err });
       const isTokenErr = err instanceof Error && err.message.includes("Setup token");
       return c.json(
         { error: isTokenErr ? "Setup token invalid or expired" : "Passkey registration failed" },
@@ -391,7 +394,7 @@ export function registerAdminRoutes(
       const result = await startPasskeyAuthentication(dbCtx, config);
       return c.json(result);
     } catch (err) {
-      console.error("[solilu] Passkey login options error:", err);
+      adminLogger.error("Passkey login options error: {error}", { error: err });
       return c.json({ error: "Failed to start Passkey authentication" }, 400);
     }
   });
@@ -423,7 +426,7 @@ export function registerAdminRoutes(
       setSessionCookie(c, config, created.rawToken, created.expiresAt);
       return c.json({ ok: true });
     } catch (err) {
-      console.error("[solilu] Passkey login verification error:", err);
+      adminLogger.error("Passkey login verification error: {error}", { error: err });
       return c.json({ error: "Passkey authentication failed" }, 401);
     }
   });
@@ -725,7 +728,7 @@ export function registerAdminRoutes(
           publicUrl: target.publicUrl,
         });
       } catch (err) {
-        console.error("[solilu] Failed to create direct GCS video upload session:", err);
+        adminLogger.error("Failed to create direct GCS video upload session: {error}", { error: err });
         if (size > DIRECT_GCS_UPLOAD_THRESHOLD_BYTES) {
           return c.json({ error: "Failed to initialize direct GCS video upload" }, 500);
         }
@@ -763,7 +766,7 @@ export function registerAdminRoutes(
       const rawBuf = Buffer.from(await videoFile.arrayBuffer());
       processedVideo = await processUploadedVideo(rawBuf, videoFile.type);
     } catch (err) {
-      console.warn("[solilu] Video upload validation failed:", err);
+      adminLogger.warn("Video upload validation failed: {error}", { error: err });
       return c.json(
         { error: err instanceof Error ? err.message : "Invalid video file" },
         400,
@@ -776,7 +779,7 @@ export function registerAdminRoutes(
         const posterBuf = Buffer.from(await form.poster.arrayBuffer());
         processedPoster = await processUploadedImage(posterBuf, form.poster.type);
       } catch (err) {
-        console.warn("[solilu] Ignoring invalid video poster image:", err);
+        adminLogger.warn("Ignoring invalid video poster image: {error}", { error: err });
       }
     }
 
@@ -832,7 +835,7 @@ export function registerAdminRoutes(
       });
     } catch (err) {
       await Promise.allSettled(uploadedKeys.map((k) => mediaStorage.delete(k)));
-      console.error("[solilu] Failed to store uploaded video:", err);
+      adminLogger.error("Failed to store uploaded video: {error}", { error: err });
       return c.json({ error: "Failed to store uploaded video" }, 500);
     }
   });
@@ -899,7 +902,7 @@ export function registerAdminRoutes(
       }
     } catch (err) {
       await mediaStorage.delete(storagePath).catch(() => {});
-      console.warn("[solilu] Direct video upload verification failed:", err);
+      adminLogger.warn("Direct video upload verification failed: {error}", { error: err });
       return c.json(
         { error: err instanceof Error ? err.message : "Invalid uploaded video" },
         400,
@@ -924,7 +927,7 @@ export function registerAdminRoutes(
         posterUrl = storedPoster.publicUrl;
         blurhash = processedPoster.blurhash;
       } catch (err) {
-        console.warn("[solilu] Ignoring invalid video poster image:", err);
+        adminLogger.warn("Ignoring invalid video poster image: {error}", { error: err });
       }
     }
 
@@ -1113,7 +1116,7 @@ export function registerAdminRoutes(
         }
       }
     } catch (err) {
-      console.warn("[solilu] Media upload validation failed:", err);
+      adminLogger.warn("Media upload validation failed: {error}", { error: err });
       await cleanupPreUploadedAttachments();
       return c.redirect(composeBackUrl + encodeURIComponent(t.flashInvalidMedia));
     }
@@ -1194,7 +1197,7 @@ export function registerAdminRoutes(
     } catch (err) {
       // Clean up any newly uploaded files if DB insert/federation failed
       await Promise.allSettled(uploadedKeys.map((k) => mediaStorage.delete(k)));
-      console.error("[solilu] Failed to publish post:", err);
+      adminLogger.error("Failed to publish post: {error}", { error: err });
       return c.redirect(composeBackUrl + encodeURIComponent(t.flashPostEmpty));
     }
   });
@@ -1436,7 +1439,7 @@ export function registerAdminRoutes(
           }
         }
       } catch (err) {
-        console.warn("[solilu] Media upload validation failed on edit:", err);
+        adminLogger.warn("Media upload validation failed on edit: {error}", { error: err });
         await cleanupPreUploaded();
         return c.text(t.flashInvalidMedia, 400);
       }
@@ -1477,7 +1480,7 @@ export function registerAdminRoutes(
         }
       } catch (err) {
         await Promise.allSettled(uploadedKeys.map((k) => mediaStorage.delete(k)));
-        console.error("[solilu] Failed to store media on post edit:", err);
+        adminLogger.error("Failed to store media on post edit: {error}", { error: err });
         return c.text(t.flashInvalidMedia, 500);
       }
 
@@ -1503,7 +1506,7 @@ export function registerAdminRoutes(
       );
     } catch (err) {
       await Promise.allSettled(uploadedKeys.map((k) => mediaStorage.delete(k)));
-      console.error("[solilu] Failed to update post:", err);
+      adminLogger.error("Failed to update post: {error}", { error: err });
       return c.text("Cannot update post in current state", 409);
     }
 
@@ -1523,7 +1526,7 @@ export function registerAdminRoutes(
     try {
       await deleteAndFederatePost(dbCtx, config, federation, postId, mediaStorage);
     } catch (err) {
-      console.error("[solilu] Failed to delete post:", err);
+      adminLogger.error("Failed to delete post: {error}", { error: err });
       return c.text("Cannot delete post in current state", 409);
     }
 
@@ -1605,7 +1608,7 @@ export function registerAdminRoutes(
       .where(eq(actor.id, session.actorId));
 
     await federateActorProfileUpdate(dbCtx, config, federation).catch((err) => {
-      console.warn("[solilu] Failed to federate follow policy update:", err);
+      adminLogger.warn("Failed to federate follow policy update: {error}", { error: err });
     });
 
     const settings = await getOrDefaultSiteSettings(dbCtx);
@@ -1778,7 +1781,7 @@ export function registerAdminRoutes(
         );
       }
     } catch (err) {
-      console.warn("[solilu] Profile image validation failed:", err);
+      adminLogger.warn("Profile image validation failed: {error}", { error: err });
       return c.redirect("/admin?msg=" + encodeURIComponent(t.flashInvalidImage));
     }
 
@@ -1833,7 +1836,7 @@ export function registerAdminRoutes(
     }
 
     await federateActorProfileUpdate(dbCtx, config, federation).catch((err) => {
-      console.warn("[solilu] Failed to federate profile update:", err);
+      adminLogger.warn("Failed to federate profile update: {error}", { error: err });
     });
 
     return c.redirect("/admin?msg=" + encodeURIComponent(t.flashProfileUpdated));
@@ -1860,7 +1863,7 @@ export function registerAdminRoutes(
       .where(eq(actor.id, session.actorId));
 
     await federateActorProfileUpdate(dbCtx, config, federation).catch((err) => {
-      console.warn("[solilu] Failed to federate consent update:", err);
+      adminLogger.warn("Failed to federate consent update: {error}", { error: err });
     });
 
     const settings = await getOrDefaultSiteSettings(dbCtx);
@@ -1928,7 +1931,7 @@ export function registerAdminRoutes(
         );
       }
     } catch (err) {
-      console.warn("[solilu] Site icon validation failed:", err);
+      adminLogger.warn("Site icon validation failed: {error}", { error: err });
       return c.redirect("/admin?msg=" + encodeURIComponent(t.flashInvalidImage));
     }
 
