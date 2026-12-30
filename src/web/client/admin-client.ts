@@ -245,25 +245,51 @@ function openDraftDb(): Promise<IDBDatabase> {
   });
 }
 
-async function saveDraft(key: string, draft: ComposerDraft): Promise<void> {
-  try {
-    const db = await openDraftDb();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(DRAFT_STORE, "readwrite");
-      tx.objectStore(DRAFT_STORE).put(draft, key);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-  } catch {
-    try {
-      localStorage.setItem(`solilu_draft:${key}`, JSON.stringify(draft));
-    } catch {
-      // ignore restricted storage
+const draftKeyEpoch = new Map<string, number>();
+const draftKeyQueue = new Map<string, Promise<void>>();
+
+function enqueueDraftOp(key: string, op: () => Promise<void>): Promise<void> {
+  const prev = draftKeyQueue.get(key) ?? Promise.resolve();
+  const next = prev.catch(() => {}).then(op);
+  draftKeyQueue.set(key, next);
+  void next.finally(() => {
+    if (draftKeyQueue.get(key) === next) {
+      draftKeyQueue.delete(key);
     }
-  }
+  });
+  return next;
+}
+
+function saveDraft(key: string, draft: ComposerDraft): Promise<void> {
+  const epoch = (draftKeyEpoch.get(key) ?? 0) + 1;
+  draftKeyEpoch.set(key, epoch);
+  return enqueueDraftOp(key, async () => {
+    if (draftKeyEpoch.get(key) !== epoch) return;
+    try {
+      const db = await openDraftDb();
+      if (draftKeyEpoch.get(key) !== epoch) return;
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(DRAFT_STORE, "readwrite");
+        tx.objectStore(DRAFT_STORE).put(draft, key);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    } catch {
+      if (draftKeyEpoch.get(key) !== epoch) return;
+      try {
+        localStorage.setItem(`solilu_draft:${key}`, JSON.stringify(draft));
+      } catch {
+        // ignore restricted storage
+      }
+    }
+  });
 }
 
 async function loadDraft(key: string): Promise<ComposerDraft | null> {
+  const pending = draftKeyQueue.get(key);
+  if (pending) {
+    await pending.catch(() => {});
+  }
   try {
     const db = await openDraftDb();
     return await new Promise<ComposerDraft | null>((resolve, reject) => {
@@ -282,23 +308,29 @@ async function loadDraft(key: string): Promise<ComposerDraft | null> {
   }
 }
 
-async function clearDraft(key: string): Promise<void> {
+function clearDraft(key: string): Promise<void> {
+  const epoch = (draftKeyEpoch.get(key) ?? 0) + 1;
+  draftKeyEpoch.set(key, epoch);
   try {
     localStorage.removeItem(`solilu_draft:${key}`);
   } catch {
     // ignore storage errors
   }
-  try {
-    const db = await openDraftDb();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(DRAFT_STORE, "readwrite");
-      tx.objectStore(DRAFT_STORE).delete(key);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-  } catch {
-    // ignore indexedDB errors
-  }
+  return enqueueDraftOp(key, async () => {
+    if (draftKeyEpoch.get(key) !== epoch) return;
+    try {
+      const db = await openDraftDb();
+      if (draftKeyEpoch.get(key) !== epoch) return;
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(DRAFT_STORE, "readwrite");
+        tx.objectStore(DRAFT_STORE).delete(key);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    } catch {
+      // ignore indexedDB errors
+    }
+  });
 }
 
 const composerForm = document.getElementById("solilu-composer-form") as HTMLFormElement | null;
@@ -455,11 +487,15 @@ if (composerForm && contentEl && cwEl) {
     draftDebounceTimer = window.setTimeout(async () => {
       draftDebounceTimer = undefined;
       if (isDraftSaveLocked) return;
-      await saveDraft(draftKey, {
-        content: contentEl.value,
-        cw: cwEl.value,
-        updatedAt: Date.now(),
-      });
+      if (!contentEl.value && !cwEl.value) {
+        await clearDraft(draftKey);
+      } else {
+        await saveDraft(draftKey, {
+          content: contentEl.value,
+          cw: cwEl.value,
+          updatedAt: Date.now(),
+        });
+      }
       if (draftStatusEl && !isDraftSaveLocked) {
         draftStatusEl.textContent = contentEl.value || cwEl.value ? cm.draftSaved : "";
       }
@@ -1379,7 +1415,7 @@ function bindLivePreview(
   previewPanel: HTMLElement,
   previewBody: HTMLElement,
   options: { compactToggleStyle?: boolean } = {},
-): { refresh: () => void; syncPref: () => void } {
+): { refresh: () => void; syncPref: () => void; clear: () => void; cancelPending: () => void } {
   const PREVIEW_PREF_KEY = "solilu_composer_preview_open";
   let previewOpen = false;
   let previewTimer: number | undefined;
@@ -1397,7 +1433,28 @@ function bindLivePreview(
     previewBody.append(p);
   };
 
+  const cancelPending = () => {
+    if (previewTimer !== undefined) {
+      window.clearTimeout(previewTimer);
+      previewTimer = undefined;
+    }
+    if (previewController) {
+      previewController.abort();
+      previewController = null;
+    }
+  };
+
+  const clear = () => {
+    cancelPending();
+    if (previewOpen) {
+      setPlaceholder(cm.previewEmpty);
+    } else {
+      previewBody.innerHTML = "";
+    }
+  };
+
   const refreshPreview = async () => {
+    cancelPending();
     if (!previewOpen) return;
     const raw = editorTextarea.value;
     if (!raw.trim()) {
@@ -1409,8 +1466,8 @@ function bindLivePreview(
       return;
     }
 
-    previewController?.abort();
-    previewController = new AbortController();
+    const controller = new AbortController();
+    previewController = controller;
 
     try {
       const res = await fetch("/admin/preview", {
@@ -1420,11 +1477,11 @@ function bindLivePreview(
           "X-CSRF-Token": getCsrfToken(),
         },
         body: JSON.stringify({ contentMarkdown: raw }),
-        signal: previewController.signal,
+        signal: controller.signal,
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = (await res.json()) as { html?: string };
-      if (!previewOpen) return;
+      if (previewController !== controller || !previewOpen) return;
       if (data.html) {
         previewBody.innerHTML = data.html;
       } else {
@@ -1432,14 +1489,16 @@ function bindLivePreview(
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") return;
+      if (previewController !== controller || !previewOpen) return;
       setPlaceholder(cm.previewError);
     }
   };
 
   const schedulePreview = () => {
     if (!previewOpen) return;
-    window.clearTimeout(previewTimer);
+    if (previewTimer !== undefined) window.clearTimeout(previewTimer);
     previewTimer = window.setTimeout(() => {
+      previewTimer = undefined;
       void refreshPreview();
     }, 220);
   };
@@ -1472,7 +1531,8 @@ function bindLivePreview(
     if (previewOpen) {
       void refreshPreview();
     } else {
-      previewController?.abort();
+      cancelPending();
+      previewBody.innerHTML = "";
     }
   };
 
@@ -1483,15 +1543,17 @@ function bindLivePreview(
   editorTextarea.addEventListener("input", schedulePreview);
 
   const syncPref = () => {
+    let desired = previewOpen;
     try {
-      applyPreviewState(localStorage.getItem(PREVIEW_PREF_KEY) === "1", false);
+      desired = localStorage.getItem(PREVIEW_PREF_KEY) === "1";
     } catch {
       // ignore storage errors
     }
+    applyPreviewState(desired, false);
   };
 
   syncPref();
-  return { refresh: () => void refreshPreview(), syncPref };
+  return { refresh: () => void refreshPreview(), syncPref, clear, cancelPending };
 }
 
 // Bind dedicated page (/admin/compose & /admin/posts/:id/edit) format + preview
@@ -1604,9 +1666,17 @@ function initUnifiedFloatingComposer(): {
   let mode: "create" | "edit" = "create";
   let editingPostId: string | null = null;
   let editLoadSeq = 0;
+  let composeLoadSeq = 0;
   let isSubmitting = false;
   let draftTimer: number | undefined;
   let currentDraftKey = "current";
+
+  const cancelDraftTimer = () => {
+    if (draftTimer !== undefined) {
+      window.clearTimeout(draftTimer);
+      draftTimer = undefined;
+    }
+  };
 
   if (contentTa && fmtSelect) {
     bindFormatDropdown(contentTa, fmtSelect);
@@ -1794,6 +1864,7 @@ function initUnifiedFloatingComposer(): {
   };
 
   const resetFormState = () => {
+    cancelDraftTimer();
     clearMediaItems();
     renderMediaPreviews();
     if (contentTa) {
@@ -1808,13 +1879,31 @@ function initUnifiedFloatingComposer(): {
     setCwOpen(false);
     if (sensitiveCheck) sensitiveCheck.checked = false;
     if (draftStatusEl) draftStatusEl.textContent = "";
+    if (fmtSelect) fmtSelect.value = "";
+    if (replyInput) replyInput.value = "";
+    replyBanner?.classList.add("hidden");
+    replyBanner?.classList.remove("flex");
+    if (replyTextEl) replyTextEl.textContent = "";
     hideMediaWarn();
     setProg(null);
     form
       .querySelectorAll('input[data-uploaded-video-field="1"], input[data-keep-att-field="1"]')
       .forEach((el) => el.remove());
+    previewCtrl?.clear();
     syncSubmitState();
   };
+
+  dialog.addEventListener("close", () => {
+    cancelDraftTimer();
+    previewCtrl?.cancelPending();
+    editLoadSeq++;
+    composeLoadSeq++;
+    if (mode === "edit" && !isSubmitting) {
+      editingPostId = null;
+      resetFormState();
+      mode = "create";
+    }
+  });
 
   visToggleBtn?.addEventListener("click", () => {
     if (mode === "edit") return;
@@ -1829,15 +1918,19 @@ function initUnifiedFloatingComposer(): {
       cwInput?.focus();
     } else if (cwInput) {
       cwInput.value = "";
+      scheduleDraftSave();
     }
   });
 
   replyClearBtn?.addEventListener("click", () => {
+    cancelDraftTimer();
     if (replyInput) replyInput.value = "";
     replyBanner?.classList.add("hidden");
     replyBanner?.classList.remove("flex");
+    if (replyTextEl) replyTextEl.textContent = "";
     currentDraftKey = "current";
     setVis(defaultVis);
+    scheduleDraftSave();
   });
 
   window.addEventListener("online", syncSubmitState);
@@ -1845,16 +1938,21 @@ function initUnifiedFloatingComposer(): {
 
   const scheduleDraftSave = () => {
     if (mode !== "create" || isSubmitting || !contentTa || !cwInput) return;
-    if (draftTimer !== undefined) window.clearTimeout(draftTimer);
+    cancelDraftTimer();
+    const targetKey = currentDraftKey;
     draftTimer = window.setTimeout(async () => {
       draftTimer = undefined;
-      if (mode !== "create" || isSubmitting) return;
-      await saveDraft(currentDraftKey, {
-        content: contentTa.value,
-        cw: cwInput.value,
-        updatedAt: Date.now(),
-      });
-      if (draftStatusEl && !isSubmitting) {
+      if (mode !== "create" || isSubmitting || currentDraftKey !== targetKey) return;
+      if (!contentTa.value && !cwInput.value) {
+        await clearDraft(targetKey);
+      } else {
+        await saveDraft(targetKey, {
+          content: contentTa.value,
+          cw: cwInput.value,
+          updatedAt: Date.now(),
+        });
+      }
+      if (draftStatusEl && !isSubmitting && mode === "create" && currentDraftKey === targetKey) {
         draftStatusEl.textContent = contentTa.value || cwInput.value ? cm.draftSaved : "";
       }
     }, 350);
@@ -1953,13 +2051,12 @@ function initUnifiedFloatingComposer(): {
 
     const activeMode = mode;
     const activeEditId = editingPostId;
+    const activeDraftKey = currentDraftKey;
     if (activeMode === "edit" && !activeEditId) return;
 
     isSubmitting = true;
-    if (draftTimer !== undefined) {
-      window.clearTimeout(draftTimer);
-      draftTimer = undefined;
-    }
+    cancelDraftTimer();
+    previewCtrl?.cancelPending();
     hideMediaWarn();
     contentTa.readOnly = true;
     if (cwInput) cwInput.readOnly = true;
@@ -2123,7 +2220,8 @@ function initUnifiedFloatingComposer(): {
       }
 
       if (activeMode === "create") {
-        const publishConfirmed = /(?:^|;\s*)solilu_clear_draft=/.test(document.cookie);
+        const clearMatch = document.cookie.match(/(?:^|;\s*)solilu_clear_draft=([^;]+)/);
+        const publishConfirmed = Boolean(clearMatch);
         if (!publishConfirmed) {
           const target = new URL(result.redirectUrl, window.location.origin);
           const msg = target.searchParams.get("msg");
@@ -2131,17 +2229,23 @@ function initUnifiedFloatingComposer(): {
           window.location.replace(target.href);
           return;
         }
-        await clearDraft(currentDraftKey);
+        const cookieDraftKey = clearMatch?.[1] ? decodeURIComponent(clearMatch[1]) : null;
+        await clearDraft(activeDraftKey);
+        if (cookieDraftKey && cookieDraftKey !== activeDraftKey) {
+          await clearDraft(cookieDraftKey);
+        }
         const secureAttr = window.location.protocol === "https:" ? "; Secure" : "";
         document.cookie = `solilu_clear_draft=; Path=/; Max-Age=0; SameSite=Lax${secureAttr}`;
       }
 
+      if (dialog.open) dialog.close();
       isSubmitting = false;
       contentTa.readOnly = false;
       if (cwInput) cwInput.readOnly = false;
       if (submitBtn) setButtonLoading(submitBtn, false);
+      editingPostId = null;
+      mode = "create";
       resetFormState();
-      dialog.close();
 
       if (activeMode === "edit" && activeEditId) {
         showToast(cm.toastPostUpdated);
@@ -2166,23 +2270,26 @@ function initUnifiedFloatingComposer(): {
   });
 
   const openComposeModal = (replyTarget?: FloatingReplyTarget | null) => {
+    if (isSubmitting) return;
+    const seq = ++composeLoadSeq;
     const prevMode = mode;
+    const nextReplyId = replyTarget?.id ?? "";
+    const prevReplyId = replyInput?.value ?? "";
     mode = "create";
     editingPostId = null;
     editLoadSeq++;
+    cancelDraftTimer();
     form.action = "/admin/posts";
     if (editAttFlag) editAttFlag.value = "0";
     if (submitBtn) submitBtn.textContent = publishLabel;
     setVisReadOnly(false);
 
-    const nextReplyId = replyTarget?.id ?? "";
-    const prevReplyId = replyInput?.value ?? "";
-    if (replyInput) replyInput.value = nextReplyId;
-    currentDraftKey = nextReplyId ? `reply:${nextReplyId}` : "current";
-
-    if (prevMode === "edit") {
+    if (prevMode === "edit" || nextReplyId !== prevReplyId) {
       resetFormState();
     }
+
+    if (replyInput) replyInput.value = nextReplyId;
+    currentDraftKey = nextReplyId ? `reply:${nextReplyId}` : "current";
 
     if (replyTarget) {
       if (replyTextEl) {
@@ -2197,26 +2304,28 @@ function initUnifiedFloatingComposer(): {
       setVis(defaultVis);
     }
 
-    if (nextReplyId !== prevReplyId && contentTa && cwInput) {
-      contentTa.value = "";
-      cwInput.value = "";
-      setCwOpen(false);
-    }
-
     previewCtrl?.syncPref();
     syncSubmitState();
     if (!dialog.open) {
       dialog.showModal();
     }
 
+    const targetDraftKey = currentDraftKey;
     if (contentTa && cwInput && !contentTa.value && !cwInput.value) {
-      void loadDraft(currentDraftKey).then((draft) => {
-        if (!dialog.open || mode !== "create") return;
-        if (draft && !contentTa.value && !cwInput.value) {
+      void loadDraft(targetDraftKey).then((draft) => {
+        if (
+          seq !== composeLoadSeq ||
+          !dialog.open ||
+          mode !== "create" ||
+          currentDraftKey !== targetDraftKey
+        ) {
+          return;
+        }
+        if (draft && (draft.content || draft.cw) && !contentTa.value && !cwInput.value) {
           contentTa.value = draft.content;
           cwInput.value = draft.cw;
           if (draft.cw) setCwOpen(true);
-          if (draftStatusEl && (draft.content || draft.cw)) {
+          if (draftStatusEl) {
             draftStatusEl.textContent = cm.draftRestored;
           }
           syncSubmitState();
@@ -2226,6 +2335,7 @@ function initUnifiedFloatingComposer(): {
     }
 
     window.setTimeout(() => {
+      if (seq !== composeLoadSeq || !dialog.open || mode !== "create") return;
       contentTa?.focus({ preventScroll: true });
       if (contentTa) {
         const end = contentTa.value.length;
@@ -2239,18 +2349,20 @@ function initUnifiedFloatingComposer(): {
   };
 
   const openEditModal = async (postId: string) => {
+    if (isSubmitting) return;
     const seq = ++editLoadSeq;
+    composeLoadSeq++;
+    cancelDraftTimer();
     mode = "edit";
     editingPostId = postId;
     form.action = `/admin/posts/${encodeURIComponent(postId)}/edit`;
     if (editAttFlag) editAttFlag.value = "1";
-    if (replyInput) replyInput.value = "";
-    replyBanner?.classList.add("hidden");
-    replyBanner?.classList.remove("flex");
     if (submitBtn) submitBtn.textContent = updateLabel;
     setVisReadOnly(true);
+    if (visLabelEl) visLabelEl.textContent = "…";
 
     resetFormState();
+    previewCtrl?.syncPref();
     if (contentTa) contentTa.disabled = true;
     if (submitBtn) submitBtn.disabled = true;
     if (!dialog.open) dialog.showModal();
@@ -2299,10 +2411,10 @@ function initUnifiedFloatingComposer(): {
       setCwOpen(Boolean(data.cwSummary));
       if (sensitiveCheck) sensitiveCheck.checked = Boolean(data.isSensitive);
       previewCtrl?.syncPref();
-      previewCtrl?.refresh();
       syncSubmitState();
 
       window.setTimeout(() => {
+        if (seq !== editLoadSeq || mode !== "edit" || !dialog.open) return;
         contentTa?.focus({ preventScroll: true });
       }, 40);
     } catch {

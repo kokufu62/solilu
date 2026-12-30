@@ -766,6 +766,7 @@ export function FloatingComposeModal({
           id="modal-composer-form"
           data-composer-form
           data-default-visibility={defaultVis}
+          autocomplete="off"
           method="post"
           action="/admin/posts"
           enctype="multipart/form-data"

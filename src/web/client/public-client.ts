@@ -742,7 +742,8 @@ if (followDialog && remoteFollowForm) {
 const clearDraftMatch = document.cookie.match(/(?:^|;\s*)solilu_clear_draft=([^;]+)/);
 if (clearDraftMatch?.[1]) {
   const keyToClear = decodeURIComponent(clearDraftMatch[1]);
-  document.cookie = "solilu_clear_draft=; Path=/; Max-Age=0; SameSite=Lax";
+  const secureAttr = window.location.protocol === "https:" ? "; Secure" : "";
+  document.cookie = `solilu_clear_draft=; Path=/; Max-Age=0; SameSite=Lax${secureAttr}`;
   try {
     localStorage.removeItem(`solilu_draft:${keyToClear}`);
   } catch {
