@@ -63,6 +63,9 @@ export function TimelinePage({
   return (
     <Layout
       title={activeTag ? `#${activeTag}` : settings.siteName}
+      headerTitle={activeTag ? `#${activeTag}` : t.timeline}
+      showHeaderIcon={!activeTag}
+      showHeaderBackButton={Boolean(activeTag)}
       settings={settings}
       actorRow={actorRow}
       origin={origin}
@@ -259,6 +262,7 @@ export function ThreadPage({
 export function LegalPage({
   kind = "about",
   title,
+  headerTitle,
   htmlContent,
   settings,
   actorRow,
@@ -269,6 +273,7 @@ export function LegalPage({
 }: {
   kind?: "about" | "privacy";
   title: string;
+  headerTitle?: string;
   htmlContent: string;
   settings: SiteSettingsRow;
   actorRow?: ActorRow | null;
@@ -280,6 +285,7 @@ export function LegalPage({
   return (
     <Layout
       title={title}
+      headerTitle={headerTitle ?? title}
       settings={settings}
       actorRow={actorRow}
       origin={origin}
@@ -289,7 +295,7 @@ export function LegalPage({
       followBadgeCount={followBadgeCount}
     >
       <article class="solilu-air-card border-x-0 bg-white p-5 sm:rounded-2xl sm:border sm:p-6">
-        <h1 class="mb-3.5 text-base font-bold text-stone-700">{title}</h1>
+        <h1 class="mb-3.5 hidden text-base font-bold text-stone-700 lg:block">{title}</h1>
         <div class="prose-solilu text-[13px] text-stone-600">{raw(htmlContent)}</div>
       </article>
     </Layout>

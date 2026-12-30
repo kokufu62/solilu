@@ -33,6 +33,9 @@ export interface LayoutProps {
   filter?: MenuFilterState;
   searchAction?: string;
   followBadgeCount?: number;
+  headerTitle?: string;
+  showHeaderIcon?: boolean;
+  showHeaderBackButton?: boolean;
   children: Child;
 }
 
@@ -49,6 +52,9 @@ export function Layout({
   filter = { q: "", from: "", to: "", sort: "desc" },
   searchAction = "/",
   followBadgeCount = 0,
+  headerTitle,
+  showHeaderIcon = false,
+  showHeaderBackButton = true,
   children,
 }: LayoutProps) {
   const locale = normalizeLocale(settings.locale);
@@ -65,6 +71,9 @@ export function Layout({
   const appleTouchIconUrl =
     settings.siteAppIconUrl || settings.siteIconUrl || assetUrl("/icons/icon-192.png");
   const showFab = isAdmin && activeNav !== "compose";
+  const resolvedHeaderTitle = headerTitle || title;
+  const useBackSmartNav =
+    showHeaderBackButton && activeNav !== "admin" && !searchAction.startsWith("/tags/");
   const enableFloatingCompose = Boolean(
     isAdmin && csrfToken && activeNav !== "compose" && actorRow?.state === "active",
   );
@@ -402,31 +411,69 @@ export function Layout({
         data-admin-script-url={isAdmin ? assetUrl("/assets/admin-client.js") : undefined}
         data-active-nav={activeNav}
       >
-        {/* Mobile/Tablet sticky header with hamburger button on the right */}
+        {/* Mobile/Tablet sticky header: optional left back button, centered page title (tap to top), right menu button */}
         <header
           id="solilu-mobile-header"
           class="solilu-air-divider sticky top-0 z-20 border-b bg-white/90 backdrop-blur-md will-change-transform lg:hidden"
         >
-          <div class="mx-auto flex h-13 max-w-2xl items-center justify-between gap-2 px-3.5">
-            <a href="#" data-header-brand-link class="flex min-w-0 items-center gap-2.5">
-              <img
-                src={brandIconUrl}
-                alt=""
-                width="30"
-                height="30"
-                class={
-                  hasCustomIcon
-                    ? "h-7.5 w-7.5 shrink-0 rounded-lg object-contain"
-                    : "h-7 w-7 shrink-0"
-                }
-              />
-              <span
-                data-site-brand-name
-                class="truncate text-[15px] font-bold tracking-tight text-stone-700"
+          <div class="mx-auto grid h-13 max-w-2xl grid-cols-[2.25rem_minmax(0,1fr)_2.25rem] items-center gap-2 px-3">
+            {showHeaderBackButton ? (
+              <a
+                href="/"
+                data-header-back-link
+                data-smart-back={useBackSmartNav ? "timeline" : undefined}
+                aria-label={t.timeline}
+                title={t.timeline}
+                class="inline-flex h-9 w-9 items-center justify-center rounded-full text-stone-700 transition hover:bg-green-100/70 hover:text-green-700"
               >
-                {settings.siteName}
-              </span>
-            </a>
+                <svg
+                  class="h-4.5 w-4.5"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  aria-hidden="true"
+                >
+                  <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    d="M19 12H5m0 0 6 6m-6-6 6-6"
+                  />
+                </svg>
+              </a>
+            ) : (
+              <span class="h-9 w-9" aria-hidden="true" />
+            )}
+
+            {showHeaderIcon ? (
+              <a
+                href="#"
+                data-header-brand-link
+                aria-label={settings.siteName}
+                title={settings.siteName}
+                class="mx-auto inline-flex items-center justify-center rounded-xl p-1 transition hover:opacity-80"
+              >
+                <img
+                  src={brandIconUrl}
+                  alt=""
+                  width="30"
+                  height="30"
+                  class={
+                    hasCustomIcon
+                      ? "h-7.5 w-7.5 shrink-0 rounded-lg object-contain"
+                      : "h-7 w-7 shrink-0"
+                  }
+                />
+              </a>
+            ) : (
+              <a
+                href="#"
+                data-header-brand-link
+                class="min-w-0 truncate text-center text-[15px] font-bold tracking-tight text-stone-700 transition hover:text-green-700"
+              >
+                {resolvedHeaderTitle}
+              </a>
+            )}
 
             <button
               id="btn-menu-open"

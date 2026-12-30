@@ -64,8 +64,17 @@ document.addEventListener("click", (event) => {
   }
   if (target.closest("#btn-menu-close") || target.id === "solilu-drawer-backdrop") {
     closeDrawer();
+    return;
+  }
+  const drawerLink = target.closest<HTMLAnchorElement>("#solilu-drawer a[href]");
+  if (drawerLink && (!drawerLink.target || drawerLink.target === "_self")) {
+    closeDrawer();
   }
 });
+
+// Ensure slide-in drawer is closed before bfcache snapshot and on back/forward restore
+window.addEventListener("pagehide", closeDrawer);
+window.addEventListener("pageshow", closeDrawer);
 
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
