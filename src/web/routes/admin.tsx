@@ -48,6 +48,7 @@ import {
   posts,
   siteSettings,
   type FollowPolicy,
+  type LikeCountVisibility,
   type MediaThumbnailSize,
 } from "../../db/schema.js";
 import {
@@ -1905,6 +1906,11 @@ export function registerAdminRoutes(
       String(form.media_thumbnail_size ?? prevSettings.mediaThumbnailSize ?? "large") === "small"
         ? "small"
         : "large";
+    const rawLikeVis = String(
+      form.like_count_visibility ?? prevSettings.likeCountVisibility ?? "public",
+    ).trim();
+    const likeCountVisibility: LikeCountVisibility =
+      rawLikeVis === "admin" || rawLikeVis === "hidden" ? rawLikeVis : "public";
     const expandCwByDefault =
       form.expand_cw_by_default === "1" || form.expand_cw_by_default === "on";
     const showSensitiveWithoutCw =
@@ -2000,6 +2006,7 @@ export function registerAdminRoutes(
           themeColor,
           defaultVisibility,
           mediaThumbnailSize,
+          likeCountVisibility,
           expandCwByDefault,
           showSensitiveWithoutCw,
           aboutMarkdown: defaultLegal.aboutMarkdown,
@@ -2020,6 +2027,7 @@ export function registerAdminRoutes(
             themeColor,
             defaultVisibility,
             mediaThumbnailSize,
+            likeCountVisibility,
             expandCwByDefault,
             showSensitiveWithoutCw,
             ...(siteIconPatch ?? {}),

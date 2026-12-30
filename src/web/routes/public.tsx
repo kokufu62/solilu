@@ -38,6 +38,7 @@ export async function getOrDefaultSiteSettings(dbCtx: DatabaseContext): Promise<
     themeColor: "#22c55e",
     defaultVisibility: "public",
     mediaThumbnailSize: "large",
+    likeCountVisibility: "public",
     expandCwByDefault: false,
     showSensitiveWithoutCw: false,
     followersLastSeenAt: new Date(),
@@ -130,6 +131,7 @@ export function registerPublicRoutes(
                   expandCwByDefault={settings.expandCwByDefault}
                   showSensitiveWithoutCw={settings.showSensitiveWithoutCw}
                   mediaThumbnailSize={settings.mediaThumbnailSize}
+                  likeCountVisibility={settings.likeCountVisibility}
                   collapseLongPost
                 />,
               ),
@@ -214,6 +216,7 @@ export function registerPublicRoutes(
         expandCwByDefault={settings.expandCwByDefault}
         showSensitiveWithoutCw={settings.showSensitiveWithoutCw}
         mediaThumbnailSize={settings.mediaThumbnailSize}
+        likeCountVisibility={settings.likeCountVisibility}
         collapseLongPost
         variant="timeline"
       />,

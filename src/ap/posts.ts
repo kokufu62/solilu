@@ -1,5 +1,5 @@
 import { Temporal } from "temporal-polyfill";
-import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, lte, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, gte, inArray, isNull, lt, lte, or } from "drizzle-orm";
 import type { Context } from "@fedify/fedify";
 import {
   Create,
@@ -18,6 +18,7 @@ import type { DatabaseContext } from "../db/index.js";
 import {
   actor,
   postAttachments,
+  postLikes,
   posts,
   type PostAttachmentRow,
   type PostRow,
@@ -33,6 +34,7 @@ export const MAX_POST_MARKDOWN_LEN = 30_000;
 export interface PostWithAttachments extends PostRow {
   attachments: PostAttachmentRow[];
   threadReplyCount?: number;
+  likeCount?: number;
 }
 
 export type PostVisibility = "public" | "followers";
@@ -146,12 +148,18 @@ export async function getPostWithAttachments(
 ): Promise<PostWithAttachments | null> {
   const [post] = await dbCtx.db.select().from(posts).where(eq(posts.id, postId)).limit(1);
   if (!post) return null;
-  const atts = await dbCtx.db
-    .select()
-    .from(postAttachments)
-    .where(eq(postAttachments.postId, post.id))
-    .orderBy(asc(postAttachments.sortOrder));
-  return { ...post, attachments: atts };
+  const [atts, [likeRow]] = await Promise.all([
+    dbCtx.db
+      .select()
+      .from(postAttachments)
+      .where(eq(postAttachments.postId, post.id))
+      .orderBy(asc(postAttachments.sortOrder)),
+    dbCtx.db
+      .select({ value: count() })
+      .from(postLikes)
+      .where(eq(postLikes.postId, post.id)),
+  ]);
+  return { ...post, attachments: atts, likeCount: Number(likeRow?.value ?? 0) };
 }
 
 export interface ListPublicPostsOptions {
@@ -238,17 +246,32 @@ async function attachMediaToPosts(
 ): Promise<PostWithAttachments[]> {
   if (rows.length === 0) return [];
   const ids = rows.map((r) => r.id);
-  const allAtts = await dbCtx.db
-    .select()
-    .from(postAttachments)
-    .where(inArray(postAttachments.postId, ids))
-    .orderBy(asc(postAttachments.sortOrder));
+  const [allAtts, likeCountRows] = await Promise.all([
+    dbCtx.db
+      .select()
+      .from(postAttachments)
+      .where(inArray(postAttachments.postId, ids))
+      .orderBy(asc(postAttachments.sortOrder)),
+    dbCtx.db
+      .select({
+        postId: postLikes.postId,
+        value: count(),
+      })
+      .from(postLikes)
+      .where(inArray(postLikes.postId, ids))
+      .groupBy(postLikes.postId),
+  ]);
 
   const attMap = new Map<string, PostAttachmentRow[]>();
   for (const att of allAtts) {
     const list = attMap.get(att.postId) ?? [];
     list.push(att);
     attMap.set(att.postId, list);
+  }
+
+  const likeCountMap = new Map<string, number>();
+  for (const row of likeCountRows) {
+    likeCountMap.set(row.postId, Number(row.value ?? 0));
   }
 
   let replyCountMap: Map<string, number> | null = null;
@@ -302,6 +325,7 @@ async function attachMediaToPosts(
   return rows.map((p) => ({
     ...p,
     attachments: attMap.get(p.id) ?? [],
+    likeCount: likeCountMap.get(p.id) ?? 0,
     ...(replyCountMap ? { threadReplyCount: replyCountMap.get(p.id) ?? 0 } : {}),
   }));
 }

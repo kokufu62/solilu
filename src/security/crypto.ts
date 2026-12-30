@@ -42,6 +42,18 @@ export function hashToken(token: string): string {
   return crypto.createHash("sha256").update(token, "utf8").digest("hex");
 }
 
+/**
+ * Produces an irreversible, domain-separated HMAC-SHA256 digest of a remote Actor URI
+ * for anonymous Like deduplication & Undo/Delete cleanup without storing raw actor identities.
+ */
+export function hmacActorForLike(actorUri: string, masterKeyRaw: string): string {
+  const key = deriveMasterKey(masterKeyRaw);
+  return crypto
+    .createHmac("sha256", key)
+    .update(`solilu:like-actor:v1:${actorUri}`, "utf8")
+    .digest("hex");
+}
+
 export function randomToken(bytes = 32): string {
   return crypto.randomBytes(bytes).toString("base64url");
 }
