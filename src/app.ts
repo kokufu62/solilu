@@ -5,6 +5,7 @@ import { createAppFederation, type AppFederation } from "./ap/federation.js";
 import type { AppConfig } from "./config.js";
 import type { DatabaseContext } from "./db/index.js";
 import { actor } from "./db/schema.js";
+import { getAppLogger } from "./logging.js";
 import { createMediaStorage, type MediaStorage } from "./media/storage.js";
 import type { LocalDevMessageQueue } from "./queue/local-queue.js";
 import { createBodySizeLimiter, createRateLimiter } from "./security/rate-limit.js";
@@ -33,8 +34,13 @@ export function createApp(
   } = {},
 ): AppInstance {
   const app = new Hono();
+  const appLogger = getAppLogger("http");
   app.onError((err, c) => {
-    console.error(`[solilu] Unhandled error on ${c.req.method} ${c.req.path}:`, err);
+    appLogger.error("Unhandled error on {method} {path}: {error}", {
+      method: c.req.method,
+      path: c.req.path,
+      error: err,
+    });
     if (c.req.header("accept")?.includes("application/json")) {
       return c.json({ error: "Internal Server Error" }, 500);
     }

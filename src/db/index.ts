@@ -10,6 +10,7 @@ import { migrate as migratePglite } from "drizzle-orm/pglite/migrator";
 import pg from "pg";
 import postgres from "postgres";
 import * as schema from "./schema.js";
+import { getAppLogger } from "../logging.js";
 import { PgliteKvStore } from "./kv.js";
 
 export type AppDb = NodePgDatabase<typeof schema> | PgliteDatabase<typeof schema>;
@@ -64,7 +65,7 @@ export async function createDatabase(databaseUrl: string): Promise<DatabaseConte
     connectionTimeoutMillis: 10_000,
   });
   pool.on("error", (err) => {
-    console.error("[solilu] PostgreSQL pool idle client error:", err.message);
+    getAppLogger("db").error("PostgreSQL pool idle client error: {error}", { error: err });
   });
   const db = drizzlePg(pool, { schema });
 

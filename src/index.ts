@@ -1,20 +1,15 @@
-import { AsyncLocalStorage } from "node:async_hooks";
 import { serve } from "@hono/node-server";
-import { configure, getConsoleSink } from "@logtape/logtape";
 import { createApp } from "./app.js";
 import { loadConfig } from "./config.js";
 import { createDatabase } from "./db/index.js";
+import { configureLogging, getAppLogger } from "./logging.js";
+
+let loggingReady = false;
 
 async function main() {
-  await configure({
-    contextLocalStorage: new AsyncLocalStorage(),
-    sinks: { console: getConsoleSink() },
-    loggers: [
-      { category: ["logtape", "meta"], lowestLevel: "error", sinks: ["console"] },
-      { category: ["fedify"], lowestLevel: "info", sinks: ["console"] },
-      { category: ["solilu"], lowestLevel: "info", sinks: ["console"] },
-    ],
-  });
+  await configureLogging();
+  loggingReady = true;
+  const logger = getAppLogger("server");
 
   const config = loadConfig();
   const dbCtx = await createDatabase(config.DATABASE_URL);
@@ -30,7 +25,7 @@ async function main() {
       .startQueue({ dbCtx, config }, { signal: queueAbort.signal })
       .catch((err) => {
         if (!queueAbort.signal.aborted) {
-          console.error("[solilu] Local queue worker error:", err);
+          logger.error("Local queue worker error: {error}", { error: err });
         }
       });
   }
@@ -41,8 +36,15 @@ async function main() {
       port: config.PORT,
     },
     (info) => {
-      console.log(
-        `solilu listening on http://localhost:${info.port} (origin=${config.APP_ORIGIN}, db=${dbCtx.driver}, queue=${config.QUEUE_BACKEND}, media=${config.MEDIA_BACKEND})`,
+      logger.info(
+        "solilu listening on http://localhost:{port} (origin={origin}, db={db}, queue={queue}, media={media})",
+        {
+          port: info.port,
+          origin: config.APP_ORIGIN,
+          db: dbCtx.driver,
+          queue: config.QUEUE_BACKEND,
+          media: config.MEDIA_BACKEND,
+        },
       );
     },
   );
@@ -51,7 +53,7 @@ async function main() {
   const shutdown = async () => {
     if (shuttingDown) return;
     shuttingDown = true;
-    console.log("Shutting down solilu...");
+    logger.info("Shutting down solilu...");
     queueAbort.abort();
     await new Promise<void>((resolve) => {
       server.close(() => resolve());
@@ -65,6 +67,10 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error("Fatal startup error:", err);
+  if (loggingReady) {
+    getAppLogger("server").fatal("Fatal startup error: {error}", { error: err });
+  } else {
+    console.error("Fatal startup error:", err);
+  }
   process.exit(1);
 });
