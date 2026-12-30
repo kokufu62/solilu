@@ -302,9 +302,10 @@ describe("Issue #32 UI brush-up: Air redesign, floating modals, profile auto-lin
       },
     ]);
 
-    // Anonymous home page: swipe/pinch lightbox, toast, media-group; NO detail modal or admin compose/edit modals
+    // Anonymous home page: swipe/pinch lightbox, toast, media-group; NO detail modal, admin modals, or redundant header home icon
     const anonHtml = await (await instance.app.request("https://ui.solilu.example/")).text();
     expect(anonHtml).not.toContain('id="solilu-detail-modal"');
+    expect(anonHtml).not.toContain("data-header-home-link");
     expect(anonHtml).toContain('id="solilu-lightbox-stage"');
     expect(anonHtml).toContain('id="solilu-lightbox-dots"');
     expect(anonHtml).toContain('id="solilu-toast"');
@@ -349,6 +350,19 @@ describe("Issue #32 UI brush-up: Air redesign, floating modals, profile auto-lin
     expect(settingsHtml).toContain("外観・テーマ");
     expect(settingsHtml).toContain("アイコン");
     expect(settingsHtml).toContain("タイムライン表示");
+    expect(settingsHtml).toContain("data-header-home-link");
+    expect(settingsHtml).not.toContain('data-smart-back="timeline"');
+
+    const threadPageHtml = await (
+      await instance.app.request(`https://ui.solilu.example/posts/${post.id}`)
+    ).text();
+    expect(threadPageHtml).toContain('data-header-home-link="true" data-smart-back="timeline"');
+
+    const tagPageHtml = await (
+      await instance.app.request("https://ui.solilu.example/tags/test")
+    ).text();
+    expect(tagPageHtml).toContain("data-header-home-link");
+    expect(tagPageHtml).not.toContain('data-smart-back="timeline"');
   });
 
   it("supports adding, removing, and updating ALT on attachments when editing a post", async () => {

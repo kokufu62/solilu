@@ -70,6 +70,7 @@ export function TimelinePage({
       csrfToken={csrfToken}
       returnTo={returnTo}
       activeNav="timeline"
+      showHeaderHomeButton={Boolean(activeTag)}
       filter={filter}
       searchAction={basePath}
       followBadgeCount={followBadgeCount}

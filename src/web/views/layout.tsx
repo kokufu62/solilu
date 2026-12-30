@@ -33,6 +33,7 @@ export interface LayoutProps {
   filter?: MenuFilterState;
   searchAction?: string;
   followBadgeCount?: number;
+  showHeaderHomeButton?: boolean;
   children: Child;
 }
 
@@ -49,6 +50,7 @@ export function Layout({
   filter = { q: "", from: "", to: "", sort: "desc" },
   searchAction = "/",
   followBadgeCount = 0,
+  showHeaderHomeButton = true,
   children,
 }: LayoutProps) {
   const locale = normalizeLocale(settings.locale);
@@ -65,6 +67,8 @@ export function Layout({
   const appleTouchIconUrl =
     settings.siteAppIconUrl || settings.siteIconUrl || assetUrl("/icons/icon-192.png");
   const showFab = isAdmin && activeNav !== "compose";
+  const useHomeSmartBack =
+    showHeaderHomeButton && activeNav !== "admin" && !searchAction.startsWith("/tags/");
   const enableFloatingCompose = Boolean(
     isAdmin && csrfToken && activeNav !== "compose" && actorRow?.state === "active",
   );
@@ -428,29 +432,57 @@ export function Layout({
               </span>
             </a>
 
-            <button
-              id="btn-menu-open"
-              type="button"
-              aria-label={
-                unreadFollowBadge > 0
-                  ? `${t.openMenu} (${t.followNotificationsAriaLabel(unreadFollowBadge)})`
-                  : t.openMenu
-              }
-              aria-controls="solilu-drawer"
-              aria-expanded="false"
-              class="relative inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-stone-700 transition hover:bg-green-100/70"
-            >
-              <svg class="h-4.5 w-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M4 8h16M4 16h16" />
-              </svg>
-              {unreadFollowBadge > 0 && (
-                <span
-                  data-menu-badge
-                  aria-hidden="true"
-                  class="pointer-events-none absolute top-1.5 right-1.5 h-2.5 w-2.5 rounded-full bg-green-500 ring-2 ring-white"
-                />
+            <div class="flex shrink-0 items-center gap-0.5">
+              {showHeaderHomeButton && (
+                <a
+                  href="/"
+                  data-header-home-link
+                  data-smart-back={useHomeSmartBack ? "timeline" : undefined}
+                  aria-label={t.timeline}
+                  title={t.timeline}
+                  class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-stone-700 transition hover:bg-green-100/70 hover:text-green-700"
+                >
+                  <svg
+                    class="h-4.5 w-4.5"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    aria-hidden="true"
+                  >
+                    <path
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      d="M3 10.5 12 3l9 7.5M5.25 9.75V20a1 1 0 0 0 1 1h11.5a1 1 0 0 0 1-1V9.75"
+                    />
+                  </svg>
+                </a>
               )}
-            </button>
+
+              <button
+                id="btn-menu-open"
+                type="button"
+                aria-label={
+                  unreadFollowBadge > 0
+                    ? `${t.openMenu} (${t.followNotificationsAriaLabel(unreadFollowBadge)})`
+                    : t.openMenu
+                }
+                aria-controls="solilu-drawer"
+                aria-expanded="false"
+                class="relative inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-stone-700 transition hover:bg-green-100/70"
+              >
+                <svg class="h-4.5 w-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M4 8h16M4 16h16" />
+                </svg>
+                {unreadFollowBadge > 0 && (
+                  <span
+                    data-menu-badge
+                    aria-hidden="true"
+                    class="pointer-events-none absolute top-1.5 right-1.5 h-2.5 w-2.5 rounded-full bg-green-500 ring-2 ring-white"
+                  />
+                )}
+              </button>
+            </div>
           </div>
         </header>
 
