@@ -283,6 +283,18 @@ export function registerPublicRoutes(
     );
   });
 
+  // Strip a leading Markdown heading (# / ##) that duplicates the page title shown in header/h1
+  const stripDuplicateLeadingLegalHeading = (markdown: string, candidateTitles: string[]): string => {
+    const match = markdown.match(/^\s*#{1,2}[ \t]+([^\r\n]+)(?:\r?\n|$)/);
+    if (!match) return markdown;
+    const headingText = match[1]!.replace(/[ \t]+#+\s*$/, "").trim().toLowerCase();
+    const normalizedCandidates = candidateTitles.map((s) => s.trim().toLowerCase()).filter(Boolean);
+    if (normalizedCandidates.includes(headingText)) {
+      return markdown.slice(match[0].length).replace(/^(?:[ \t]*\r?\n)+/, "");
+    }
+    return markdown;
+  };
+
   // Legal pages (required by SPEC.md Section 2)
   app.get("/about", async (c) => {
     const [settings, [actorRow], session] = await Promise.all([
@@ -296,11 +308,20 @@ export function registerPublicRoutes(
       followBadgeCount = await getUnreadFollowCount(dbCtx, settings.followersLastSeenAt);
     }
     const t = getMessages(settings.locale);
-    const html = renderMarkdownToSafeHtml(settings.aboutMarkdown, config.APP_ORIGIN);
+    const html = renderMarkdownToSafeHtml(
+      stripDuplicateLeadingLegalHeading(settings.aboutMarkdown, [
+        t.aboutPageTitle,
+        t.aboutNav,
+        "About This Site",
+        "このサイトについて",
+      ]),
+      config.APP_ORIGIN,
+    );
     return c.html(
       <LegalPage
         kind="about"
         title={t.aboutPageTitle}
+        headerTitle={t.aboutNav}
         htmlContent={html}
         settings={settings}
         actorRow={actorRow ?? null}
@@ -324,11 +345,20 @@ export function registerPublicRoutes(
       followBadgeCount = await getUnreadFollowCount(dbCtx, settings.followersLastSeenAt);
     }
     const t = getMessages(settings.locale);
-    const html = renderMarkdownToSafeHtml(settings.privacyMarkdown, config.APP_ORIGIN);
+    const html = renderMarkdownToSafeHtml(
+      stripDuplicateLeadingLegalHeading(settings.privacyMarkdown, [
+        t.privacyPageTitle,
+        t.privacyNav,
+        "Privacy Policy",
+        "プライバシーポリシー",
+      ]),
+      config.APP_ORIGIN,
+    );
     return c.html(
       <LegalPage
         kind="privacy"
         title={t.privacyPageTitle}
+        headerTitle={t.privacyNav}
         htmlContent={html}
         settings={settings}
         actorRow={actorRow ?? null}

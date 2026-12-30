@@ -302,9 +302,10 @@ describe("Issue #32 UI brush-up: Air redesign, floating modals, profile auto-lin
       },
     ]);
 
-    // Anonymous home page: swipe/pinch lightbox, toast, media-group; NO detail modal or admin compose/edit modals
+    // Anonymous home page: swipe/pinch lightbox, toast, media-group; NO detail modal, admin modals, or back button in mobile header
     const anonHtml = await (await instance.app.request("https://ui.solilu.example/")).text();
     expect(anonHtml).not.toContain('id="solilu-detail-modal"');
+    expect(anonHtml).not.toContain("data-header-back-link");
     expect(anonHtml).toContain('id="solilu-lightbox-stage"');
     expect(anonHtml).toContain('id="solilu-lightbox-track"');
     expect(anonHtml).toContain('id="solilu-lightbox-dots"');
@@ -355,6 +356,34 @@ describe("Issue #32 UI brush-up: Air redesign, floating modals, profile auto-lin
     expect(settingsHtml).toContain("data-unsaved-bar-discard");
     expect(settingsHtml).toContain("data-solilu-fab");
     expect(settingsHtml.match(/data-dirty-save-form="1"/g)?.length).toBe(5);
+    expect(settingsHtml).toContain('data-header-back-link="true"');
+    expect(settingsHtml).not.toContain('data-smart-back="timeline"');
+
+    // Thread page shows left back button with smart-back and centered thread title
+    const threadPageHtml = await (
+      await instance.app.request(`https://ui.solilu.example/posts/${post.id}`)
+    ).text();
+    expect(threadPageHtml).toContain('data-header-back-link="true" data-smart-back="timeline"');
+
+    // Tag page shows left back button (fresh nav to /) and centered tag title
+    const tagPageHtml = await (
+      await instance.app.request("https://ui.solilu.example/tags/test")
+    ).text();
+    expect(tagPageHtml).toContain('data-header-back-link="true"');
+    expect(tagPageHtml).not.toContain('data-smart-back="timeline"');
+
+    // About & Privacy pages strip duplicate leading Markdown heading while preserving body
+    const aboutHtml = await (await instance.app.request("https://ui.solilu.example/about")).text();
+    expect(aboutHtml).toContain('data-header-back-link="true" data-smart-back="timeline"');
+    const aboutBodyMatch = /<div class="prose-solilu[^>]*>([\s\S]*?)<\/div>/.exec(aboutHtml);
+    expect(aboutBodyMatch?.[1]?.trimStart().startsWith("<p>")).toBe(true);
+
+    const privacyHtml = await (
+      await instance.app.request("https://ui.solilu.example/privacy")
+    ).text();
+    expect(privacyHtml).toContain('data-header-back-link="true" data-smart-back="timeline"');
+    const privacyBodyMatch = /<div class="prose-solilu[^>]*>([\s\S]*?)<\/div>/.exec(privacyHtml);
+    expect(privacyBodyMatch?.[1]?.trimStart().startsWith("プライバシーポリシー")).toBe(false);
   });
 
   it("supports adding, removing, and updating ALT on attachments when editing a post", async () => {
