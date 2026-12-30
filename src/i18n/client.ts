@@ -82,7 +82,7 @@ const JA_CLIENT: ClientMessages = {
   toastPostUpdated: "投稿を更新しました",
   toastPostDeleted: "投稿を削除しました",
   toastLoadFailed: "読み込みに失敗しました",
-  replyBannerPrefix: "↳ スレッド返信: ",
+  replyBannerPrefix: "スレッド返信: ",
   visibilityPublicLabel: "パブリック",
   visibilityFollowersLabel: "フォロワー限定",
 };
@@ -128,7 +128,7 @@ const EN_CLIENT: ClientMessages = {
   toastPostUpdated: "Post updated",
   toastPostDeleted: "Post deleted",
   toastLoadFailed: "Failed to load",
-  replyBannerPrefix: "↳ Reply: ",
+  replyBannerPrefix: "Reply: ",
   visibilityPublicLabel: "Public",
   visibilityFollowersLabel: "Followers",
 };
