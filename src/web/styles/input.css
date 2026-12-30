@@ -242,6 +242,61 @@
     }
   }
 
+  /* Floating unsaved-changes save bar on /admin */
+  .solilu-unsaved-bar {
+    position: fixed;
+    left: 50%;
+    bottom: max(1.25rem, env(safe-area-inset-bottom));
+    transform: translateX(-50%) translateY(18px);
+    z-index: 45;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.45rem 0.55rem 0.45rem 0.9rem;
+    border-radius: 9999px;
+    background-color: var(--solilu-card);
+    border: 1px solid var(--color-green-200);
+    box-shadow:
+      0 12px 30px rgba(17, 24, 20, 0.16),
+      0 2px 8px rgba(17, 24, 20, 0.08);
+    max-width: calc(100vw - 1.5rem);
+    opacity: 0;
+    pointer-events: none;
+    transition:
+      opacity 0.2s ease,
+      transform 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .solilu-unsaved-bar.solilu-unsaved-bar-show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+    pointer-events: auto;
+  }
+
+  :root[data-theme="dark"] .solilu-unsaved-bar {
+    box-shadow:
+      0 14px 36px rgba(0, 0, 0, 0.52),
+      0 2px 10px rgba(0, 0, 0, 0.32);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root[data-theme="system"] .solilu-unsaved-bar {
+      box-shadow:
+        0 14px 36px rgba(0, 0, 0, 0.52),
+        0 2px 10px rgba(0, 0, 0, 0.32);
+    }
+  }
+
+  body.solilu-unsaved-bar-visible [data-solilu-fab] {
+    opacity: 0;
+    pointer-events: none;
+    transform: scale(0.88);
+  }
+
+  body.solilu-unsaved-bar-visible .solilu-toast {
+    bottom: calc(max(1.5rem, env(safe-area-inset-bottom)) + 3.75rem);
+  }
+
   /* Frameless Lightbox: full-viewport interactive stage for pinch zoom & swipe */
   dialog#solilu-lightbox {
     margin: 0;

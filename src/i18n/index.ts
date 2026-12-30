@@ -336,6 +336,8 @@ export interface Messages {
   serverIcon: string;
   appIcon: string;
   resetToDefault: string;
+  unsavedChangesLabel: string;
+  discardChanges: string;
   expandCwByDefaultLabel: string;
   showSensitiveWithoutCwLabel: string;
   legalHeading: string;
@@ -568,6 +570,8 @@ const JA_MESSAGES: Messages = {
   serverIcon: "サーバーアイコン（透過推奨）",
   appIcon: "アプリアイコン（PWA 用）",
   resetToDefault: "デフォルトに戻す",
+  unsavedChangesLabel: "未保存の変更",
+  discardChanges: "戻す",
   expandCwByDefaultLabel: "CW を開いて表示",
   showSensitiveWithoutCwLabel: "センシティブを開いて表示",
   legalHeading: "規約・ポリシー",
@@ -800,6 +804,8 @@ const EN_MESSAGES: Messages = {
   serverIcon: "Server icon (transparent)",
   appIcon: "App icon (PWA)",
   resetToDefault: "Reset to default",
+  unsavedChangesLabel: "Unsaved changes",
+  discardChanges: "Reset",
   expandCwByDefaultLabel: "Show CW posts expanded",
   showSensitiveWithoutCwLabel: "Show sensitive posts expanded",
   legalHeading: "About & Privacy",

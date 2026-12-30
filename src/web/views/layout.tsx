@@ -497,6 +497,7 @@ export function Layout({
         {showFab && (
           <a
             href="/admin/compose"
+            data-solilu-fab="1"
             data-open-compose-modal={enableFloatingCompose ? "1" : undefined}
             aria-label={t.newPostAriaLabel}
             title={t.newPostAriaLabel}

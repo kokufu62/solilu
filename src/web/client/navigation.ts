@@ -349,7 +349,9 @@ export function initAjaxNavForms(): void {
     const submitter =
       event.submitter instanceof HTMLButtonElement
         ? event.submitter
-        : form.querySelector<HTMLButtonElement>('button[type="submit"]:not(:disabled)');
+        : form.querySelector<HTMLButtonElement>(
+            'button[type="submit"]:not([formaction]):not(:disabled)',
+          ) ?? form.querySelector<HTMLButtonElement>('button[type="submit"]:not(:disabled)');
 
     if (submitter) {
       setButtonLoading(submitter, true, { disableButton: true });
@@ -387,6 +389,9 @@ export function initAjaxNavForms(): void {
         if (mode === "replace") {
           const swapped = await refreshReplaceScopeInPlace(result.redirectUrl);
           if (swapped) {
+            window.dispatchEvent(
+              new CustomEvent("solilu:ajax-form-settled", { detail: { form, ok: true } }),
+            );
             return;
           }
         }
@@ -414,5 +419,8 @@ export function initAjaxNavForms(): void {
     if (submitter) {
       setButtonLoading(submitter, false);
     }
+    window.dispatchEvent(
+      new CustomEvent("solilu:ajax-form-settled", { detail: { form, ok: false } }),
+    );
   });
 }
