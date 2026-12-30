@@ -42,6 +42,8 @@ export interface ClientMessages {
   likePost: string;
   unlikePost: string;
   likesCount: (count: number) => string;
+  unsavedChangesLabel: string;
+  unsavedChangesCount: (count: number) => string;
 }
 
 const JA_CLIENT: ClientMessages = {
@@ -91,6 +93,8 @@ const JA_CLIENT: ClientMessages = {
   likePost: "いいね",
   unlikePost: "いいねを取り消す",
   likesCount: (count) => `${count} 件のいいね`,
+  unsavedChangesLabel: "未保存の変更",
+  unsavedChangesCount: (count) => `未保存の変更 (${count})`,
 };
 
 const EN_CLIENT: ClientMessages = {
@@ -140,6 +144,8 @@ const EN_CLIENT: ClientMessages = {
   likePost: "Like",
   unlikePost: "Unlike",
   likesCount: (count) => (count === 1 ? "1 like" : `${count} likes`),
+  unsavedChangesLabel: "Unsaved changes",
+  unsavedChangesCount: (count) => `Unsaved changes (${count})`,
 };
 
 export function getClientMessages(): ClientMessages {

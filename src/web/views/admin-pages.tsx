@@ -548,9 +548,14 @@ export function AdminSettingsPage({
           </div>
 
           {/* Follow policy selector */}
-          <form method="post" action="/admin/follow-policy" class="mt-4 flex flex-wrap items-end gap-2">
+          <form
+            method="post"
+            action="/admin/follow-policy"
+            data-dirty-save-form="1"
+            class="mt-4"
+          >
             <input type="hidden" name="csrf_token" value={csrfToken} />
-            <label class="min-w-[180px] flex-1 text-[11.5px] font-semibold text-stone-500">
+            <label class="block text-[11.5px] font-semibold text-stone-500">
               {t.followPolicyLabel}
               <select
                 name="follow_policy"
@@ -567,10 +572,7 @@ export function AdminSettingsPage({
                 </option>
               </select>
             </label>
-            <button
-              type="submit"
-              class="shrink-0 cursor-pointer rounded-full bg-green-500 px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-green-600 active:scale-95"
-            >
+            <button type="submit" class="sr-only" tabindex={-1}>
               {t.save}
             </button>
           </form>
@@ -741,6 +743,7 @@ export function AdminSettingsPage({
             method="post"
             action="/admin/profile"
             enctype="multipart/form-data"
+            data-dirty-save-form="1"
             class="mt-3.5 space-y-3.5"
           >
             <input type="hidden" name="csrf_token" value={csrfToken} />
@@ -836,14 +839,9 @@ export function AdminSettingsPage({
                 {actorRow.summary}
               </textarea>
             </label>
-            <div class="flex justify-end pt-0.5">
-              <button
-                type="submit"
-                class="cursor-pointer rounded-full bg-green-500 px-5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-green-600 active:scale-95"
-              >
-                {t.save}
-              </button>
-            </div>
+            <button type="submit" class="sr-only" tabindex={-1}>
+              {t.save}
+            </button>
           </form>
         </section>
 
@@ -854,6 +852,7 @@ export function AdminSettingsPage({
             method="post"
             action="/admin/settings"
             enctype="multipart/form-data"
+            data-dirty-save-form="1"
             class="mt-4 space-y-5"
           >
             <input type="hidden" name="csrf_token" value={csrfToken} />
@@ -1148,21 +1147,21 @@ export function AdminSettingsPage({
               </div>
             </div>
 
-            <div class="flex justify-end pt-1">
-              <button
-                type="submit"
-                class="cursor-pointer rounded-full bg-green-500 px-5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-green-600 active:scale-95"
-              >
-                {t.save}
-              </button>
-            </div>
+            <button type="submit" class="sr-only" tabindex={-1}>
+              {t.save}
+            </button>
           </form>
         </section>
 
         {/* Legal pages (About / Terms & Privacy Policy) */}
         <section class="px-4 py-5 sm:px-6">
           <h2 class="text-[13px] font-bold text-stone-700">{t.legalHeading}</h2>
-          <form method="post" action="/admin/legal" class="mt-3.5 space-y-3">
+          <form
+            method="post"
+            action="/admin/legal"
+            data-dirty-save-form="1"
+            class="mt-3.5 space-y-3"
+          >
             <input type="hidden" name="csrf_token" value={csrfToken} />
             <label class="block text-[11.5px] font-semibold text-stone-500">
               {t.aboutMarkdownLabel}
@@ -1184,7 +1183,10 @@ export function AdminSettingsPage({
                 {settings.privacyMarkdown}
               </textarea>
             </label>
-            <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+            <button type="submit" class="sr-only" tabindex={-1}>
+              {t.save}
+            </button>
+            <div class="flex justify-end pt-0.5">
               <button
                 type="submit"
                 formaction="/admin/legal/reset"
@@ -1192,12 +1194,6 @@ export function AdminSettingsPage({
                 class="cursor-pointer rounded-full border border-stone-200 bg-white px-3.5 py-1.5 text-xs text-stone-500 transition hover:border-stone-300 hover:text-stone-700"
               >
                 {t.loadDefaultLegalButton}
-              </button>
-              <button
-                type="submit"
-                class="cursor-pointer rounded-full bg-green-500 px-5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-green-600 active:scale-95"
-              >
-                {t.save}
               </button>
             </div>
           </form>
@@ -1228,7 +1224,12 @@ export function AdminSettingsPage({
             {/* Fediverse consent signals (discoverable / indexable) */}
             <div>
               <h2 class="text-xs font-bold text-stone-700">{t.federationHeading}</h2>
-              <form method="post" action="/admin/federation" class="mt-2.5 space-y-3">
+              <form
+                method="post"
+                action="/admin/federation"
+                data-dirty-save-form="1"
+                class="mt-2.5 space-y-3"
+              >
                 <input type="hidden" name="csrf_token" value={csrfToken} />
                 <div class="flex flex-col gap-2.5 text-xs text-stone-700">
                   <label class="flex cursor-pointer items-start gap-2">
@@ -1252,14 +1253,9 @@ export function AdminSettingsPage({
                     <span>{t.indexableLabel}</span>
                   </label>
                 </div>
-                <div class="flex justify-end">
-                  <button
-                    type="submit"
-                    class="cursor-pointer rounded-full bg-green-500 px-4 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-green-600 active:scale-95"
-                  >
-                    {t.save}
-                  </button>
-                </div>
+                <button type="submit" class="sr-only" tabindex={-1}>
+                  {t.save}
+                </button>
               </form>
             </div>
 
@@ -1431,6 +1427,39 @@ export function AdminSettingsPage({
             </div>
           </div>
         </details>
+      </div>
+
+      {/* Floating unsaved-changes save bar (appears only when settings forms have unsaved edits) */}
+      <div
+        id="solilu-unsaved-bar"
+        role="region"
+        aria-label={t.unsavedChangesLabel}
+        aria-hidden="true"
+        class="solilu-unsaved-bar"
+      >
+        <span class="h-2 w-2 shrink-0 rounded-full bg-green-500" aria-hidden="true" />
+        <span
+          data-unsaved-bar-label
+          class="min-w-0 truncate text-xs font-semibold text-stone-700"
+        >
+          {t.unsavedChangesLabel}
+        </span>
+        <div class="ml-1 flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            data-unsaved-bar-discard
+            class="cursor-pointer rounded-full px-2.5 py-1 text-xs font-medium text-stone-500 transition hover:bg-stone-100 hover:text-stone-700 disabled:opacity-50"
+          >
+            {t.discardChanges}
+          </button>
+          <button
+            type="button"
+            data-unsaved-bar-save
+            class="inline-flex cursor-pointer items-center justify-center rounded-full bg-green-500 px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-green-600 active:scale-95 disabled:opacity-50"
+          >
+            {t.save}
+          </button>
+        </div>
       </div>
     </Layout>
   );
