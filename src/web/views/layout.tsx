@@ -519,10 +519,10 @@ export function Layout({
         )}
         {isAdmin && <FloatingAltModal locale={locale} />}
 
-        {/* Shared Frameless Image Lightbox (swipe for multi-media, pinch-to-zoom image only, click outside or Esc to close) */}
+        {/* Shared Frameless Image Lightbox (continuous swipe for multi-media, pinch-to-zoom image only, click outside or Esc to close) */}
         <dialog id="solilu-lightbox" aria-label={t.close}>
           <div id="solilu-lightbox-stage">
-            <img id="solilu-lightbox-img" alt="" draggable={false} />
+            <div id="solilu-lightbox-track" />
             <div
               id="solilu-lightbox-dots"
               class="pointer-events-none fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-1/2 z-10 hidden -translate-x-1/2 items-center gap-1.5 rounded-full bg-stone-950/55 px-2.5 py-1.5 backdrop-blur-xs"

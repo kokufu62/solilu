@@ -306,6 +306,7 @@ describe("Issue #32 UI brush-up: Air redesign, floating modals, profile auto-lin
     const anonHtml = await (await instance.app.request("https://ui.solilu.example/")).text();
     expect(anonHtml).not.toContain('id="solilu-detail-modal"');
     expect(anonHtml).toContain('id="solilu-lightbox-stage"');
+    expect(anonHtml).toContain('id="solilu-lightbox-track"');
     expect(anonHtml).toContain('id="solilu-lightbox-dots"');
     expect(anonHtml).toContain('id="solilu-toast"');
     expect(anonHtml).toContain("data-media-group");
