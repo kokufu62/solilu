@@ -26,6 +26,7 @@ import {
 import { normalizeTimezone } from "../i18n/index.js";
 import type { MediaStorage } from "../media/storage.js";
 import { getActiveFollowerRecipients } from "../queue/delivery.js";
+import { hmacActorForLike } from "../security/crypto.js";
 import { extractHashtags, renderMarkdownToSafeHtml, sanitizePlainText } from "../security/sanitize.js";
 import type { AppFederation, FederationContextData } from "./federation.js";
 
@@ -35,6 +36,7 @@ export interface PostWithAttachments extends PostRow {
   attachments: PostAttachmentRow[];
   threadReplyCount?: number;
   likeCount?: number;
+  likedByMe?: boolean;
 }
 
 export type PostVisibility = "public" | "followers";
@@ -145,10 +147,11 @@ export function buildNoteFromPost(
 export async function getPostWithAttachments(
   dbCtx: DatabaseContext,
   postId: string,
+  options: { viewerActorHash?: string | null } = {},
 ): Promise<PostWithAttachments | null> {
   const [post] = await dbCtx.db.select().from(posts).where(eq(posts.id, postId)).limit(1);
   if (!post) return null;
-  const [atts, [likeRow]] = await Promise.all([
+  const [atts, [likeRow], [selfLikeRow]] = await Promise.all([
     dbCtx.db
       .select()
       .from(postAttachments)
@@ -158,8 +161,75 @@ export async function getPostWithAttachments(
       .select({ value: count() })
       .from(postLikes)
       .where(eq(postLikes.postId, post.id)),
+    options.viewerActorHash
+      ? dbCtx.db
+          .select({ postId: postLikes.postId })
+          .from(postLikes)
+          .where(
+            and(
+              eq(postLikes.postId, post.id),
+              eq(postLikes.actorHash, options.viewerActorHash),
+            ),
+          )
+          .limit(1)
+      : Promise.resolve([]),
   ]);
-  return { ...post, attachments: atts, likeCount: Number(likeRow?.value ?? 0) };
+  return {
+    ...post,
+    attachments: atts,
+    likeCount: Number(likeRow?.value ?? 0),
+    likedByMe: Boolean(selfLikeRow),
+  };
+}
+
+/**
+ * Toggles the local operator's own anonymous like on one of their posts (local-only, no AP broadcast).
+ */
+export async function toggleSelfLike(
+  dbCtx: DatabaseContext,
+  config: AppConfig,
+  postId: string,
+): Promise<{ liked: boolean; likeCount: number } | null> {
+  const [[actorRow], [targetPost]] = await Promise.all([
+    dbCtx.db.select().from(actor).limit(1),
+    dbCtx.db
+      .select({ id: posts.id, deletedAt: posts.deletedAt })
+      .from(posts)
+      .where(eq(posts.id, postId))
+      .limit(1),
+  ]);
+  if (!actorRow || actorRow.state !== "active") return null;
+  if (!targetPost || targetPost.deletedAt) return null;
+
+  const selfActorUri = `${config.APP_ORIGIN}/users/${actorRow.username}`;
+  const actorHash = hmacActorForLike(selfActorUri, config.APP_ENCRYPTION_KEY);
+
+  return dbCtx.db.transaction(async (tx) => {
+    const deleted = await tx
+      .delete(postLikes)
+      .where(and(eq(postLikes.postId, targetPost.id), eq(postLikes.actorHash, actorHash)))
+      .returning({ postId: postLikes.postId });
+
+    let liked = false;
+    if (deleted.length === 0) {
+      await tx
+        .insert(postLikes)
+        .values({
+          postId: targetPost.id,
+          actorHash,
+          createdAt: new Date(),
+        })
+        .onConflictDoNothing();
+      liked = true;
+    }
+
+    const [countRow] = await tx
+      .select({ value: count() })
+      .from(postLikes)
+      .where(eq(postLikes.postId, targetPost.id));
+
+    return { liked, likeCount: Number(countRow?.value ?? 0) };
+  });
 }
 
 export interface ListPublicPostsOptions {
@@ -172,6 +242,7 @@ export interface ListPublicPostsOptions {
   timeZone?: string;
   sort?: "desc" | "asc";
   includeFollowersOnly?: boolean;
+  viewerActorHash?: string | null;
 }
 
 export interface PostPageResult {
@@ -242,11 +313,15 @@ export function parseJstDateBoundary(
 async function attachMediaToPosts(
   dbCtx: DatabaseContext,
   rows: PostRow[],
-  options: { includeThreadReplyCounts?: boolean; includeFollowersOnly?: boolean } = {},
+  options: {
+    includeThreadReplyCounts?: boolean;
+    includeFollowersOnly?: boolean;
+    viewerActorHash?: string | null;
+  } = {},
 ): Promise<PostWithAttachments[]> {
   if (rows.length === 0) return [];
   const ids = rows.map((r) => r.id);
-  const [allAtts, likeCountRows] = await Promise.all([
+  const [allAtts, likeCountRows, selfLikedRows] = await Promise.all([
     dbCtx.db
       .select()
       .from(postAttachments)
@@ -260,6 +335,17 @@ async function attachMediaToPosts(
       .from(postLikes)
       .where(inArray(postLikes.postId, ids))
       .groupBy(postLikes.postId),
+    options.viewerActorHash
+      ? dbCtx.db
+          .select({ postId: postLikes.postId })
+          .from(postLikes)
+          .where(
+            and(
+              inArray(postLikes.postId, ids),
+              eq(postLikes.actorHash, options.viewerActorHash),
+            ),
+          )
+      : Promise.resolve([]),
   ]);
 
   const attMap = new Map<string, PostAttachmentRow[]>();
@@ -273,6 +359,7 @@ async function attachMediaToPosts(
   for (const row of likeCountRows) {
     likeCountMap.set(row.postId, Number(row.value ?? 0));
   }
+  const selfLikedSet = new Set(selfLikedRows.map((r) => r.postId));
 
   let replyCountMap: Map<string, number> | null = null;
   if (options.includeThreadReplyCounts) {
@@ -326,6 +413,7 @@ async function attachMediaToPosts(
     ...p,
     attachments: attMap.get(p.id) ?? [],
     likeCount: likeCountMap.get(p.id) ?? 0,
+    likedByMe: selfLikedSet.has(p.id),
     ...(replyCountMap ? { threadReplyCount: replyCountMap.get(p.id) ?? 0 } : {}),
   }));
 }
@@ -396,6 +484,7 @@ export async function listPublicPostsPage(
     const withAtts = await attachMediaToPosts(dbCtx, pageRows, {
       includeThreadReplyCounts: true,
       includeFollowersOnly: Boolean(options.includeFollowersOnly),
+      viewerActorHash: options.viewerActorHash,
     });
     const last = pageRows[pageRows.length - 1];
     return {
@@ -431,6 +520,7 @@ export async function listPublicPostsPage(
     const withAtts = await attachMediaToPosts(dbCtx, candidateRows, {
       includeThreadReplyCounts: true,
       includeFollowersOnly: Boolean(options.includeFollowersOnly),
+      viewerActorHash: options.viewerActorHash,
     });
     for (const p of withAtts) {
       if (keywords.length > 0) {
@@ -483,7 +573,7 @@ export async function listPublicPosts(
 export async function getThreadForPost(
   dbCtx: DatabaseContext,
   postId: string,
-  options: { includeFollowersOnly?: boolean } = {},
+  options: { includeFollowersOnly?: boolean; viewerActorHash?: string | null } = {},
 ): Promise<PostWithAttachments[]> {
   const includeFollowersOnly = options.includeFollowersOnly ?? false;
   const [target] = await dbCtx.db.select().from(posts).where(eq(posts.id, postId)).limit(1);
@@ -504,7 +594,9 @@ export async function getThreadForPost(
     .where(and(...conditions))
     .orderBy(asc(posts.publishedAt), asc(posts.id));
 
-  return attachMediaToPosts(dbCtx, threadPosts.length > 0 ? threadPosts : [target]);
+  return attachMediaToPosts(dbCtx, threadPosts.length > 0 ? threadPosts : [target], {
+    viewerActorHash: options.viewerActorHash,
+  });
 }
 
 /**

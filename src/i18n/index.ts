@@ -221,6 +221,8 @@ export interface Messages {
   thread: string;
   threadHasReplies: (count: number) => string;
   likesCount: (count: number) => string;
+  likePost: string;
+  unlikePost: string;
   copyUrl: string;
   followersOnly: string;
   sensitive: string;
@@ -444,6 +446,8 @@ const JA_MESSAGES: Messages = {
   thread: "スレッド",
   threadHasReplies: (count) => `スレッド (${count})`,
   likesCount: (count) => `${count} 件のいいね`,
+  likePost: "いいね",
+  unlikePost: "いいねを取り消す",
   copyUrl: "URLをコピー",
   followersOnly: "フォロワー限定",
   sensitive: "センシティブ",
@@ -672,6 +676,8 @@ const EN_MESSAGES: Messages = {
   thread: "Thread",
   threadHasReplies: (count) => `Thread (${count})`,
   likesCount: (count) => (count === 1 ? "1 like" : `${count} likes`),
+  likePost: "Like",
+  unlikePost: "Unlike",
   copyUrl: "Copy URL",
   followersOnly: "Followers only",
   sensitive: "Sensitive",

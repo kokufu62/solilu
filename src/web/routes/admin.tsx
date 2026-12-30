@@ -18,6 +18,7 @@ import {
   deleteAndFederatePost,
   findRemainingThreadPostId,
   getPostWithAttachments,
+  toggleSelfLike,
   updateAndFederatePost,
 } from "../../ap/posts.js";
 import { resolveActorUriForBlock } from "../../ap/remote-follow.js";
@@ -1513,6 +1514,20 @@ export function registerAdminRoutes(
 
     const returnTo = sanitizeReturnTo(firstStr(form.return_to), `/posts/${postId}`);
     return c.redirect(returnTo);
+  });
+
+  adminApp.post("/posts/:id/like", async (c) => {
+    const session = c.get("adminSession");
+    if (!verifyCsrfRequest(c, config, session)) {
+      return c.json({ error: "Invalid CSRF token" }, 403);
+    }
+    const postId = c.req.param("id");
+    const result = await toggleSelfLike(dbCtx, config, postId);
+    if (!result) {
+      return c.json({ error: "Not found" }, 404);
+    }
+    c.header("Cache-Control", "no-store, private");
+    return c.json({ ok: true, liked: result.liked, likeCount: result.likeCount });
   });
 
   adminApp.post("/posts/:id/delete", async (c) => {

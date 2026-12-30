@@ -381,5 +381,91 @@ describe("Anonymous Fediverse Like & Misskey reaction acceptance", () => {
     ).text();
     expect(settingsHtml).toContain('name="like_count_visibility"');
     expect(settingsHtml).toMatch(/<option value="hidden" selected(?:="")?>/);
+    expect(
+      await (
+        await instance.app.request("https://likes.solilu.example/", {
+          headers: { Cookie: cookieHeader },
+        })
+      ).text(),
+    ).not.toContain("data-toggle-like");
+  });
+
+  it("allows logged-in operator to toggle self-like on their own posts via CSRF-protected endpoint", async () => {
+    const post = await createAndFederatePost(dbCtx, config, instance.federation, {
+      contentMarkdown: "Self-like post",
+    });
+
+    // Unauthenticated request is rejected
+    const anonRes = await instance.app.request(
+      `https://likes.solilu.example/admin/posts/${post.id}/like`,
+      { method: "POST" },
+    );
+    expect(anonRes.status).toBe(302);
+
+    // Missing CSRF token is rejected with 403
+    const noCsrfRes = await instance.app.request(
+      `https://likes.solilu.example/admin/posts/${post.id}/like`,
+      {
+        method: "POST",
+        headers: { Cookie: cookieHeader, Origin: config.APP_ORIGIN },
+      },
+    );
+    expect(noCsrfRes.status).toBe(403);
+
+    // Admin sees unliked toggle button even at 0 likes
+    const beforeHtml = await (
+      await instance.app.request("https://likes.solilu.example/", {
+        headers: { Cookie: cookieHeader },
+      })
+    ).text();
+    expect(beforeHtml).toContain(`data-toggle-like="${post.id}"`);
+    expect(beforeHtml).toContain('data-liked="0"');
+
+    // Toggle ON -> liked=true, likeCount=1
+    const likeOnRes = await instance.app.request(
+      `https://likes.solilu.example/admin/posts/${post.id}/like`,
+      {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          Origin: config.APP_ORIGIN,
+          "X-CSRF-Token": csrfToken,
+          Accept: "application/json",
+        },
+      },
+    );
+    expect(likeOnRes.status).toBe(200);
+    expect(await likeOnRes.json()).toEqual({ ok: true, liked: true, likeCount: 1 });
+
+    // Rendered admin HTML shows data-liked="1" and count=1; anonymous sees read-only count=1
+    const likedAdminHtml = await (
+      await instance.app.request("https://likes.solilu.example/", {
+        headers: { Cookie: cookieHeader },
+      })
+    ).text();
+    expect(likedAdminHtml).toContain('data-liked="1"');
+    expect(likedAdminHtml).toContain('data-like-count="1"');
+
+    const likedAnonHtml = await (
+      await instance.app.request("https://likes.solilu.example/")
+    ).text();
+    expect(likedAnonHtml).not.toContain("data-toggle-like");
+    expect(likedAnonHtml).toContain('data-like-count="1"');
+
+    // Toggle OFF -> liked=false, likeCount=0
+    const likeOffRes = await instance.app.request(
+      `https://likes.solilu.example/admin/posts/${post.id}/like`,
+      {
+        method: "POST",
+        headers: {
+          Cookie: cookieHeader,
+          Origin: config.APP_ORIGIN,
+          "X-CSRF-Token": csrfToken,
+          Accept: "application/json",
+        },
+      },
+    );
+    expect(likeOffRes.status).toBe(200);
+    expect(await likeOffRes.json()).toEqual({ ok: true, liked: false, likeCount: 0 });
   });
 });
