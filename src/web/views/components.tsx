@@ -1,6 +1,11 @@
 import { raw } from "hono/html";
 import { MAX_POST_MARKDOWN_LEN, type PostWithAttachments } from "../../ap/posts.js";
-import type { ActorRow, MediaThumbnailSize, SiteSettingsRow } from "../../db/schema.js";
+import type {
+  ActorRow,
+  LikeCountVisibility,
+  MediaThumbnailSize,
+  SiteSettingsRow,
+} from "../../db/schema.js";
 import {
   formatDateTimeForLocale,
   getMessages,
@@ -205,6 +210,7 @@ export function PostCard({
   expandCwByDefault = false,
   showSensitiveWithoutCw = false,
   mediaThumbnailSize = "large",
+  likeCountVisibility = "public",
   collapseLongPost = false,
   variant = "timeline",
 }: {
@@ -221,6 +227,7 @@ export function PostCard({
   expandCwByDefault?: boolean;
   showSensitiveWithoutCw?: boolean;
   mediaThumbnailSize?: MediaThumbnailSize;
+  likeCountVisibility?: LikeCountVisibility;
   collapseLongPost?: boolean;
   variant?: "timeline" | "thread";
 }) {
@@ -232,6 +239,9 @@ export function PostCard({
   const replyPreview = post.contentMarkdown.replace(/\s+/g, " ").trim().slice(0, 80);
   const isTimeline = variant === "timeline";
   const threadReplyCount = post.threadReplyCount ?? 0;
+  const likeCount = post.likeCount ?? 0;
+  const canShowLikeCount =
+    likeCountVisibility === "public" || (likeCountVisibility === "admin" && isAdmin);
 
   let imageCount = 0;
   let videoCount = 0;
@@ -569,6 +579,70 @@ export function PostCard({
         </a>
 
         <div class="-mr-1 flex items-center gap-3">
+          {canShowLikeCount && isAdmin && csrfToken ? (
+            <button
+              type="button"
+              data-toggle-like={post.id}
+              data-csrf-token={csrfToken}
+              data-liked={post.likedByMe ? "1" : "0"}
+              data-like-count={String(likeCount)}
+              aria-pressed={post.likedByMe ? "true" : "false"}
+              aria-label={post.likedByMe ? t.unlikePost : t.likePost}
+              title={likeCount > 0 ? t.likesCount(likeCount) : t.likePost}
+              class={`inline-flex h-7 min-w-7 cursor-pointer items-center justify-center gap-1 rounded-full px-1.5 text-[11px] transition hover:bg-green-100/70 hover:text-green-700 active:scale-95 ${
+                post.likedByMe ? "text-green-700" : "text-stone-400"
+              }`}
+            >
+              <svg
+                data-like-icon
+                class="h-3.5 w-3.5 shrink-0"
+                viewBox="0 0 24 24"
+                fill={post.likedByMe ? "currentColor" : "none"}
+                stroke="currentColor"
+                stroke-width="2"
+                aria-hidden="true"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  d="M21 8.25c0-2.485-2.099-4.5-4.688-4.5-1.935 0-3.597 1.126-4.312 2.733-.715-1.607-2.377-2.733-4.313-2.733C5.1 3.75 3 5.765 3 8.25c0 7.22 9 12 9 12s9-4.78 9-12Z"
+                />
+              </svg>
+              <span
+                data-like-count-label
+                class={`solilu-time tabular-nums${likeCount > 0 ? "" : " hidden"}`}
+              >
+                {likeCount > 0 ? likeCount : ""}
+              </span>
+            </button>
+          ) : (
+            canShowLikeCount &&
+            likeCount > 0 && (
+              <span
+                data-like-count={String(likeCount)}
+                aria-label={t.likesCount(likeCount)}
+                title={t.likesCount(likeCount)}
+                class="inline-flex items-center gap-1 text-[11px] text-stone-400"
+              >
+                <svg
+                  class="h-3.5 w-3.5 shrink-0"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  aria-hidden="true"
+                >
+                  <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    d="M21 8.25c0-2.485-2.099-4.5-4.688-4.5-1.935 0-3.597 1.126-4.312 2.733-.715-1.607-2.377-2.733-4.313-2.733C5.1 3.75 3 5.765 3 8.25c0 7.22 9 12 9 12s9-4.78 9-12Z"
+                  />
+                </svg>
+                <span class="solilu-time tabular-nums">{likeCount}</span>
+              </span>
+            )
+          )}
+
           {isAdmin && csrfToken && (
             <a
               href={`/admin/compose?replyTo=${encodeURIComponent(post.id)}&returnTo=${encodeURIComponent(returnTo)}`}

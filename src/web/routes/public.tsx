@@ -16,6 +16,7 @@ import type { DatabaseContext } from "../../db/index.js";
 import { actor, blockedDomains, siteSettings, type SiteSettingsRow } from "../../db/schema.js";
 import { getDefaultLegalMarkdown, getMessages } from "../../i18n/index.js";
 import type { MediaStorage } from "../../media/storage.js";
+import { hmacActorForLike } from "../../security/crypto.js";
 import { renderMarkdownToSafeHtml } from "../../security/sanitize.js";
 import { PostCard } from "../views/components.js";
 import { LegalPage, ThreadPage, TimelinePage, TombstonePage } from "../views/public-pages.js";
@@ -38,6 +39,7 @@ export async function getOrDefaultSiteSettings(dbCtx: DatabaseContext): Promise<
     themeColor: "#22c55e",
     defaultVisibility: "public",
     mediaThumbnailSize: "large",
+    likeCountVisibility: "public",
     expandCwByDefault: false,
     showSensitiveWithoutCw: false,
     followersLastSeenAt: new Date(),
@@ -94,6 +96,10 @@ export function registerPublicRoutes(
     if (isAdmin) {
       c.header("Cache-Control", "private, no-store");
     }
+    const viewerActorHash =
+      isAdmin && actorRow
+        ? hmacActorForLike(`${config.APP_ORIGIN}/users/${actorRow.username}`, config.APP_ENCRYPTION_KEY)
+        : null;
 
     const [page, followBadgeCount] = await Promise.all([
       listPublicPostsPage(dbCtx, {
@@ -105,6 +111,7 @@ export function registerPublicRoutes(
         timeZone: settings.timezone,
         sort: filter.sort,
         includeFollowersOnly: isAdmin,
+        viewerActorHash,
       }),
       isAdmin && !isPartial
         ? getUnreadFollowCount(dbCtx, settings.followersLastSeenAt)
@@ -130,6 +137,7 @@ export function registerPublicRoutes(
                   expandCwByDefault={settings.expandCwByDefault}
                   showSensitiveWithoutCw={settings.showSensitiveWithoutCw}
                   mediaThumbnailSize={settings.mediaThumbnailSize}
+                  likeCountVisibility={settings.likeCountVisibility}
                   collapseLongPost
                 />,
               ),
@@ -194,7 +202,10 @@ export function registerPublicRoutes(
       return c.json({ error: "Not found" }, 404);
     }
     const isAdmin = Boolean(session);
-    const post = await getPostWithAttachments(dbCtx, postId);
+    const viewerActorHash = isAdmin
+      ? hmacActorForLike(`${config.APP_ORIGIN}/users/${actorRow.username}`, config.APP_ENCRYPTION_KEY)
+      : null;
+    const post = await getPostWithAttachments(dbCtx, postId, { viewerActorHash });
     if (!post || post.deletedAt || (!isAdmin && post.visibility !== "public")) {
       return c.json({ error: "Not found" }, 404);
     }
@@ -214,6 +225,7 @@ export function registerPublicRoutes(
         expandCwByDefault={settings.expandCwByDefault}
         showSensitiveWithoutCw={settings.showSensitiveWithoutCw}
         mediaThumbnailSize={settings.mediaThumbnailSize}
+        likeCountVisibility={settings.likeCountVisibility}
         collapseLongPost
         variant="timeline"
       />,
@@ -241,9 +253,14 @@ export function registerPublicRoutes(
       c.header("Cache-Control", "private, no-store");
     }
 
+    const viewerActorHash = isAdmin
+      ? hmacActorForLike(`${config.APP_ORIGIN}/users/${actorRow.username}`, config.APP_ENCRYPTION_KEY)
+      : null;
+
     const [thread, followBadgeCount] = await Promise.all([
       getThreadForPost(dbCtx, postId, {
         includeFollowersOnly: isAdmin,
+        viewerActorHash,
       }),
       isAdmin ? getUnreadFollowCount(dbCtx, settings.followersLastSeenAt) : Promise.resolve(0),
     ]);

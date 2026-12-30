@@ -18,6 +18,7 @@ import {
   deleteAndFederatePost,
   findRemainingThreadPostId,
   getPostWithAttachments,
+  toggleSelfLike,
   updateAndFederatePost,
 } from "../../ap/posts.js";
 import { resolveActorUriForBlock } from "../../ap/remote-follow.js";
@@ -48,6 +49,7 @@ import {
   posts,
   siteSettings,
   type FollowPolicy,
+  type LikeCountVisibility,
   type MediaThumbnailSize,
 } from "../../db/schema.js";
 import {
@@ -1514,6 +1516,20 @@ export function registerAdminRoutes(
     return c.redirect(returnTo);
   });
 
+  adminApp.post("/posts/:id/like", async (c) => {
+    const session = c.get("adminSession");
+    if (!verifyCsrfRequest(c, config, session)) {
+      return c.json({ error: "Invalid CSRF token" }, 403);
+    }
+    const postId = c.req.param("id");
+    const result = await toggleSelfLike(dbCtx, config, postId);
+    if (!result) {
+      return c.json({ error: "Not found" }, 404);
+    }
+    c.header("Cache-Control", "no-store, private");
+    return c.json({ ok: true, liked: result.liked, likeCount: result.likeCount });
+  });
+
   adminApp.post("/posts/:id/delete", async (c) => {
     const session = c.get("adminSession");
     const form = await c.req.parseBody();
@@ -1905,6 +1921,11 @@ export function registerAdminRoutes(
       String(form.media_thumbnail_size ?? prevSettings.mediaThumbnailSize ?? "large") === "small"
         ? "small"
         : "large";
+    const rawLikeVis = String(
+      form.like_count_visibility ?? prevSettings.likeCountVisibility ?? "public",
+    ).trim();
+    const likeCountVisibility: LikeCountVisibility =
+      rawLikeVis === "admin" || rawLikeVis === "hidden" ? rawLikeVis : "public";
     const expandCwByDefault =
       form.expand_cw_by_default === "1" || form.expand_cw_by_default === "on";
     const showSensitiveWithoutCw =
@@ -2000,6 +2021,7 @@ export function registerAdminRoutes(
           themeColor,
           defaultVisibility,
           mediaThumbnailSize,
+          likeCountVisibility,
           expandCwByDefault,
           showSensitiveWithoutCw,
           aboutMarkdown: defaultLegal.aboutMarkdown,
@@ -2020,6 +2042,7 @@ export function registerAdminRoutes(
             themeColor,
             defaultVisibility,
             mediaThumbnailSize,
+            likeCountVisibility,
             expandCwByDefault,
             showSensitiveWithoutCw,
             ...(siteIconPatch ?? {}),

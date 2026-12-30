@@ -220,6 +220,9 @@ export interface Messages {
   postTooLong: (max: number) => string;
   thread: string;
   threadHasReplies: (count: number) => string;
+  likesCount: (count: number) => string;
+  likePost: string;
+  unlikePost: string;
   copyUrl: string;
   followersOnly: string;
   sensitive: string;
@@ -316,6 +319,10 @@ export interface Messages {
   mediaThumbnailSizeLabel: string;
   mediaThumbnailSizeLarge: string;
   mediaThumbnailSizeSmall: string;
+  likeCountVisibilityLabel: string;
+  likeCountVisibilityPublic: string;
+  likeCountVisibilityAdmin: string;
+  likeCountVisibilityHidden: string;
   language: string;
   timezone: string;
   colorMode: string;
@@ -438,6 +445,9 @@ const JA_MESSAGES: Messages = {
   postTooLong: (max) => `本文は ${max.toLocaleString("ja-JP")} 文字以内で入力してください。`,
   thread: "スレッド",
   threadHasReplies: (count) => `スレッド (${count})`,
+  likesCount: (count) => `${count} 件のいいね`,
+  likePost: "いいね",
+  unlikePost: "いいねを取り消す",
   copyUrl: "URLをコピー",
   followersOnly: "フォロワー限定",
   sensitive: "センシティブ",
@@ -531,6 +541,10 @@ const JA_MESSAGES: Messages = {
   mediaThumbnailSizeLabel: "メディアサムネイル",
   mediaThumbnailSizeLarge: "大",
   mediaThumbnailSizeSmall: "小",
+  likeCountVisibilityLabel: "いいね数の表示",
+  likeCountVisibilityPublic: "全員に表示",
+  likeCountVisibilityAdmin: "管理者のみ",
+  likeCountVisibilityHidden: "非表示",
   language: "表示言語",
   timezone: "タイムゾーン",
   colorMode: "外観モード",
@@ -661,6 +675,9 @@ const EN_MESSAGES: Messages = {
   postTooLong: (max) => `Post content must be ${max.toLocaleString("en-US")} characters or fewer.`,
   thread: "Thread",
   threadHasReplies: (count) => `Thread (${count})`,
+  likesCount: (count) => (count === 1 ? "1 like" : `${count} likes`),
+  likePost: "Like",
+  unlikePost: "Unlike",
   copyUrl: "Copy URL",
   followersOnly: "Followers only",
   sensitive: "Sensitive",
@@ -755,6 +772,10 @@ const EN_MESSAGES: Messages = {
   mediaThumbnailSizeLabel: "Media thumbnail size",
   mediaThumbnailSizeLarge: "Large",
   mediaThumbnailSizeSmall: "Small",
+  likeCountVisibilityLabel: "Like count display",
+  likeCountVisibilityPublic: "Everyone",
+  likeCountVisibilityAdmin: "Admin only",
+  likeCountVisibilityHidden: "Hidden",
   language: "Language",
   timezone: "Time zone",
   colorMode: "Appearance",

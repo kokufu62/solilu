@@ -49,8 +49,9 @@
    - 新規ユーザー登録機能やマルチユーザー機能は実装しない。
 3. **フォロワー一覧の完全非公開**:
    - `/users/:username/followers` は未認証・認証問わず常に `403 Forbidden` を返す（Web UI にもフォロワー一覧を公開しない。管理画面の件数サマリーのみ許可）。
-4. **外部からのリプライ・DM・リアクションの非保存・非表示**:
-   - リモートからの `Create(Note)`・`Update`・`Like`・`EmojiReact`（`_misskey_reaction`）・`Announce` は、署名検証後に `202 Accepted` を返して破棄し、DB に保存しない。
+4. **外部からのリプライ・DM の非保存・非表示と匿名 Like カウント**:
+   - リモートからの `Create(Note)`・`Update`・`Announce` は、署名検証後に `202 Accepted` を返して破棄し、DB に保存しない。
+   - リモートからの `Like` および Misskey/Pleroma 等の `EmojiReact`（`_misskey_reaction` 含む）は、件数カウントと重複防止・`Undo` 処理のために不可逆な `HMAC-SHA256(APP_ENCRYPTION_KEY, actorUri)` ハッシュのみ `post_likes` に保存する。いいねしたアカウントのユーザー名・Actor URI・ドメイン・絵文字内容は一切保存・表示しない。
    - リモートサーバーのカスタム絵文字画像や他者アバター画像は一切キャッシュ・保存・表示しない。
 5. **自動 OGP クロール禁止・外部トラッキング禁止**:
    - 投稿内 URL への自動 OGP 取得（Fedi DDoS / SSRF の温床）は実装しない。

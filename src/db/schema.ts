@@ -7,6 +7,7 @@ import {
   bigint,
   jsonb,
   index,
+  primaryKey,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 
@@ -30,6 +31,11 @@ export const siteSettings = pgTable("site_settings", {
   mediaThumbnailSize: text("media_thumbnail_size", { enum: ["large", "small"] })
     .notNull()
     .default("large"),
+  likeCountVisibility: text("like_count_visibility", {
+    enum: ["public", "admin", "hidden"],
+  })
+    .notNull()
+    .default("public"),
   expandCwByDefault: boolean("expand_cw_by_default").notNull().default(false),
   showSensitiveWithoutCw: boolean("show_sensitive_without_cw").notNull().default(false),
   followersLastSeenAt: timestamp("followers_last_seen_at", { withTimezone: true })
@@ -178,6 +184,21 @@ export const postAttachments = pgTable(
   (table) => [index("post_attachments_post_id_idx").on(table.postId)],
 );
 
+export const postLikes = pgTable(
+  "post_likes",
+  {
+    postId: text("post_id")
+      .notNull()
+      .references(() => posts.id, { onDelete: "cascade" }),
+    actorHash: text("actor_hash").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.postId, table.actorHash] }),
+    index("post_likes_actor_hash_idx").on(table.actorHash),
+  ],
+);
+
 export const followers = pgTable(
   "followers",
   {
@@ -251,8 +272,10 @@ export type ActorKeyRow = typeof actorKeys.$inferSelect;
 export type PasskeyRow = typeof passkeys.$inferSelect;
 export type PostRow = typeof posts.$inferSelect;
 export type PostAttachmentRow = typeof postAttachments.$inferSelect;
+export type PostLikeRow = typeof postLikes.$inferSelect;
 export type FollowPolicy = "auto" | "manual" | "closed";
 export type MediaThumbnailSize = "large" | "small";
+export type LikeCountVisibility = "public" | "admin" | "hidden";
 export type FollowerRow = typeof followers.$inferSelect;
 export type FollowRequestRow = typeof followRequests.$inferSelect;
 export type BlockedDomainRow = typeof blockedDomains.$inferSelect;
