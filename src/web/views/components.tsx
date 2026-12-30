@@ -745,14 +745,35 @@ export function FloatingComposeModal({
             data-modal-reply-banner
             class="solilu-air-divider hidden items-center justify-between gap-2 border-b bg-green-50/70 px-3.5 py-2 text-xs text-green-800"
           >
-            <span data-modal-reply-text class="min-w-0 truncate" />
+            <div class="flex min-w-0 flex-1 items-center gap-1.5">
+              <svg
+                class="h-3.5 w-3.5 shrink-0 text-green-700"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                aria-hidden="true"
+              >
+                <path stroke-linecap="round" stroke-linejoin="round" d="M7 5v8a4 4 0 0 0 4 4h7m0 0-3-3m3 3-3 3" />
+              </svg>
+              <span data-modal-reply-text class="min-w-0 truncate leading-snug" />
+            </div>
             <button
               type="button"
               data-modal-reply-clear
               aria-label={t.cancelReply}
-              class="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full font-bold text-green-700 hover:bg-green-100"
+              class="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-green-700 transition hover:bg-green-100"
             >
-              ×
+              <svg
+                class="h-3.5 w-3.5"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.2"
+                aria-hidden="true"
+              >
+                <path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" />
+              </svg>
             </button>
           </div>
 
