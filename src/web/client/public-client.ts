@@ -457,6 +457,17 @@ document.addEventListener("click", async (event) => {
   const target = event.target as HTMLElement | null;
   if (!target) return;
 
+  // 0. Header / brand server name link: jump immediately to the top of the current page on any screen
+  const brandLink = target.closest<HTMLAnchorElement>("[data-header-brand-link]");
+  if (brandLink && isPlainLeftClick(event)) {
+    event.preventDefault();
+    closeDrawer();
+    window.requestAnimationFrame(() => {
+      window.scrollTo(0, 0);
+    });
+    return;
+  }
+
   // 1. Copy handle button
   const copyBtn = target.closest<HTMLElement>("[data-copy-handle]");
   if (copyBtn) {

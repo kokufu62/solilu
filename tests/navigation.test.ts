@@ -252,19 +252,29 @@ describe("Navigation, history-clean AJAX POSTs, and performance optimizations", 
     expect(composeHtml).toContain("Root post for thread and reply");
     expect(composeHtml).toMatch(/id="composer-content"[^>]*autofocus/);
 
-    // Thread page: renders both thread posts cleanly
+    // Thread page: renders both thread posts cleanly and keeps header brand link scrolling to top in-place
     const threadRes = await instance.app.request(`https://nav.solilu.example/posts/${parent.id}`);
     expect(threadRes.status).toBe(200);
     const threadHtml = await threadRes.text();
     expect(threadHtml).toContain("Root post for thread and reply");
     expect(threadHtml).toContain("Child reply");
+    expect(threadHtml).toContain('href="#" data-header-brand-link="true"');
 
-    // Admin settings page: uses grouped follower counts (active: 1, dead: 1) and data-ajax-nav-scope="replace"
+    // Filtered timeline: header brand link scrolls to top in-place without clearing search / date-range query params
+    const filteredRes = await instance.app.request(
+      "https://nav.solilu.example/?q=Root&from=2026-01-01&to=2026-12-31",
+    );
+    expect(filteredRes.status).toBe(200);
+    const filteredHtml = await filteredRes.text();
+    expect(filteredHtml).toContain('href="#" data-header-brand-link="true"');
+
+    // Admin settings page: uses grouped follower counts (active: 1, dead: 1), data-ajax-nav-scope="replace", and in-place top scroll brand link
     const adminRes = await instance.app.request("https://nav.solilu.example/admin", {
       headers: { Cookie: cookieHeader },
     });
     expect(adminRes.status).toBe(200);
     const adminHtml = await adminRes.text();
+    expect(adminHtml).toContain('href="#" data-header-brand-link="true"');
     expect(adminHtml).toContain('data-ajax-nav-scope="replace"');
     expect(adminHtml).toContain("https://remote.example/users/active1");
     expect(adminHtml).toContain('<div class="text-lg font-bold text-green-800">1</div>');

@@ -82,7 +82,7 @@ export function Layout({
     <div class="flex flex-col gap-3">
       {/* Brand identity */}
       <div class="solilu-air-card rounded-2xl px-3.5 py-3">
-        <a href="/" class="group flex items-center gap-2.5">
+        <a href="#" data-header-brand-link class="group flex items-center gap-2.5">
           <img
             src={brandIconUrl}
             alt=""
@@ -408,7 +408,7 @@ export function Layout({
           class="solilu-air-divider sticky top-0 z-20 border-b bg-white/90 backdrop-blur-md will-change-transform lg:hidden"
         >
           <div class="mx-auto flex h-13 max-w-2xl items-center justify-between gap-2 px-3.5">
-            <a href="/" class="flex min-w-0 items-center gap-2.5">
+            <a href="#" data-header-brand-link class="flex min-w-0 items-center gap-2.5">
               <img
                 src={brandIconUrl}
                 alt=""
