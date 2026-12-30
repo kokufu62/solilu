@@ -463,39 +463,12 @@ export function PostCard({
         />
       )}
 
-      {post.inReplyToPostId && (
+      {isTimeline && post.inReplyToPostId && (
         <div class="mb-1.5 flex">
           <a
             href={`/posts/${post.id}`}
             title={t.thread}
-            class="inline-flex items-center gap-1 text-[11px] font-medium leading-none text-green-700 hover:underline"
-          >
-            <svg
-              class="h-3 w-3 shrink-0"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-            >
-              <path stroke-linecap="round" stroke-linejoin="round" d="M9 14 4 9l5-5" />
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v5.5"
-              />
-            </svg>
-            <span class="solilu-label">{t.thread}</span>
-          </a>
-        </div>
-      )}
-
-      {!post.inReplyToPostId && threadReplyCount > 0 && (
-        <div class="mb-1.5 flex">
-          <a
-            href={`/posts/${post.id}`}
-            data-thread-root-indicator
-            title={t.threadHasReplies(threadReplyCount)}
-            class="inline-flex items-center gap-1 text-[11px] font-medium leading-none text-green-700 hover:underline"
+            class="inline-flex items-center gap-1 text-[11px] font-medium leading-none text-stone-400 transition hover:text-green-700 hover:underline"
           >
             <svg
               class="h-3 w-3 shrink-0"
@@ -505,14 +478,14 @@ export function PostCard({
               stroke-width="2"
               aria-hidden="true"
             >
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 14 4 9l5-5" />
               <path
                 stroke-linecap="round"
                 stroke-linejoin="round"
-                d="M7 5v10a4 4 0 0 0 4 4h7m0 0-3-3m3 3-3 3"
+                d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v5.5"
               />
-              <circle cx="7" cy="5" r="1.5" fill="currentColor" />
             </svg>
-            <span class="solilu-label">{t.threadHasReplies(threadReplyCount)}</span>
+            <span class="solilu-label">{t.threadReply}</span>
           </a>
         </div>
       )}
@@ -579,6 +552,32 @@ export function PostCard({
         </a>
 
         <div class="-mr-1 flex items-center gap-3">
+          {isTimeline && !post.inReplyToPostId && threadReplyCount > 0 && (
+            <a
+              href={`/posts/${post.id}`}
+              data-thread-root-indicator
+              aria-label={t.threadHasReplies(threadReplyCount)}
+              title={t.threadHasReplies(threadReplyCount)}
+              class="inline-flex h-7 items-center gap-1 rounded-full px-1.5 text-[11px] font-medium text-green-700 transition hover:bg-green-100/70"
+            >
+              <svg
+                class="h-3.5 w-3.5 shrink-0"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                aria-hidden="true"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  d="M7.5 8.25h9m-9 3H12m-9.75 1.51c0 1.6 1.123 2.994 2.707 3.227 1.129.166 2.27.293 3.423.379.35.026.67.21.865.501L12 21l2.755-4.133a1.14 1.14 0 0 1 .865-.501 48.172 48.172 0 0 0 3.423-.379c1.584-.233 2.707-1.626 2.707-3.228V6.741c0-1.602-1.123-2.995-2.707-3.228A48.394 48.394 0 0 0 12 3c-2.392 0-4.744.175-7.043.513C3.373 3.746 2.25 5.14 2.25 6.741v6.018Z"
+                />
+              </svg>
+              <span class="solilu-time tabular-nums">{threadReplyCount}</span>
+            </a>
+          )}
+
           {canShowLikeCount && isAdmin && csrfToken ? (
             <button
               type="button"

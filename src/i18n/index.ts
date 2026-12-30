@@ -219,6 +219,7 @@ export interface Messages {
   attachedVideosCount: (count: number) => string;
   postTooLong: (max: number) => string;
   thread: string;
+  threadReply: string;
   threadHasReplies: (count: number) => string;
   likesCount: (count: number) => string;
   likePost: string;
@@ -444,6 +445,7 @@ const JA_MESSAGES: Messages = {
   attachedVideosCount: (count) => `動画 ${count} 件`,
   postTooLong: (max) => `本文は ${max.toLocaleString("ja-JP")} 文字以内で入力してください。`,
   thread: "スレッド",
+  threadReply: "返信",
   threadHasReplies: (count) => `スレッド (${count})`,
   likesCount: (count) => `${count} 件のいいね`,
   likePost: "いいね",
@@ -674,6 +676,7 @@ const EN_MESSAGES: Messages = {
   attachedVideosCount: (count) => (count === 1 ? "1 video" : `${count} videos`),
   postTooLong: (max) => `Post content must be ${max.toLocaleString("en-US")} characters or fewer.`,
   thread: "Thread",
+  threadReply: "Reply",
   threadHasReplies: (count) => `Thread (${count})`,
   likesCount: (count) => (count === 1 ? "1 like" : `${count} likes`),
   likePost: "Like",
