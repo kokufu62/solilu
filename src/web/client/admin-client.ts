@@ -179,6 +179,7 @@ function bindAdminSettingsControls(): void {
         if (!hex) return;
         themeColorInput.value = hex;
         applyPreview(hex);
+        themeColorInput.dispatchEvent(new Event("input", { bubbles: true }));
       });
     }
   }
@@ -199,11 +200,22 @@ function bindAdminSettingsControls(): void {
   document.querySelectorAll<HTMLInputElement>("input[type='file'][data-preview-img]").forEach((input) => {
     if (input.dataset.bound === "1") return;
     input.dataset.bound = "1";
+    const targetId = input.dataset.previewImg;
+    const hideId = input.dataset.previewHide;
+    const initialImgEl = targetId
+      ? (document.getElementById(targetId) as HTMLImageElement | null)
+      : null;
+    if (initialImgEl && initialImgEl.dataset.origSrc === undefined) {
+      initialImgEl.dataset.origSrc = initialImgEl.getAttribute("src") ?? "";
+      initialImgEl.dataset.origHidden = initialImgEl.classList.contains("hidden") ? "1" : "0";
+    }
+    const initialHideEl = hideId ? document.getElementById(hideId) : null;
+    if (initialHideEl && initialHideEl.dataset.origHidden === undefined) {
+      initialHideEl.dataset.origHidden = initialHideEl.classList.contains("hidden") ? "1" : "0";
+    }
     input.addEventListener("change", () => {
       const file = input.files?.[0];
       if (!file) return;
-      const targetId = input.dataset.previewImg;
-      const hideId = input.dataset.previewHide;
       const imgEl = targetId ? (document.getElementById(targetId) as HTMLImageElement | null) : null;
       if (!imgEl) return;
       const prevUrl = imgEl.dataset.blobUrl;
@@ -219,8 +231,263 @@ function bindAdminSettingsControls(): void {
   });
 }
 
+// 3b. Floating unsaved-changes save bar for /admin settings forms
+interface FieldSnapshot {
+  el: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+  kind: "file" | "check" | "value";
+  checked: boolean;
+  value: string;
+}
+
+function captureFormSnapshot(form: HTMLFormElement): FieldSnapshot[] {
+  const list: FieldSnapshot[] = [];
+  for (const el of Array.from(form.elements)) {
+    if (
+      !(
+        el instanceof HTMLInputElement ||
+        el instanceof HTMLSelectElement ||
+        el instanceof HTMLTextAreaElement
+      )
+    ) {
+      continue;
+    }
+    if (!el.name || el.disabled) continue;
+    if (el instanceof HTMLInputElement) {
+      const t = el.type.toLowerCase();
+      if (t === "hidden" || t === "submit" || t === "button" || t === "reset" || t === "image") {
+        continue;
+      }
+      if (t === "file") {
+        list.push({ el, kind: "file", checked: false, value: "" });
+      } else if (t === "checkbox" || t === "radio") {
+        list.push({ el, kind: "check", checked: el.checked, value: el.value });
+      } else {
+        list.push({ el, kind: "value", checked: false, value: el.value });
+      }
+    } else {
+      list.push({ el, kind: "value", checked: false, value: el.value });
+    }
+  }
+  return list;
+}
+
+function isSnapshotDirty(snapshot: FieldSnapshot[]): boolean {
+  for (const item of snapshot) {
+    if (item.kind === "file") {
+      if (item.el instanceof HTMLInputElement && (item.el.files?.length ?? 0) > 0) {
+        return true;
+      }
+    } else if (item.kind === "check") {
+      if (item.el instanceof HTMLInputElement && item.el.checked !== item.checked) {
+        return true;
+      }
+    } else if (item.el.value !== item.value) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function initAdminUnsavedBar(): () => void {
+  const bar = document.getElementById("solilu-unsaved-bar");
+  const labelEl = bar?.querySelector<HTMLElement>("[data-unsaved-bar-label]") ?? null;
+  const saveBtn = bar?.querySelector<HTMLButtonElement>("[data-unsaved-bar-save]") ?? null;
+  const discardBtn = bar?.querySelector<HTMLButtonElement>("[data-unsaved-bar-discard]") ?? null;
+  if (!bar || !saveBtn || !discardBtn) return () => {};
+
+  let tracked: Array<{ form: HTMLFormElement; snapshot: FieldSnapshot[] }> = [];
+  let isBarSaving = false;
+  let initialThemeColor =
+    document.documentElement.style.getPropertyValue("--solilu-brand").trim() || "#22c55e";
+  let initialColorMode = document.documentElement.dataset.theme || "system";
+
+  const setBarBusy = (busy: boolean) => {
+    isBarSaving = busy;
+    setButtonLoading(saveBtn, busy, { disableButton: true });
+    discardBtn.disabled = busy;
+  };
+
+  const getDirtyForms = (): HTMLFormElement[] =>
+    tracked.filter((entry) => isSnapshotDirty(entry.snapshot)).map((entry) => entry.form);
+
+  const syncBarUi = () => {
+    const dirty = getDirtyForms();
+    const visible = dirty.length > 0;
+    bar.classList.toggle("solilu-unsaved-bar-show", visible);
+    bar.setAttribute("aria-hidden", visible ? "false" : "true");
+    document.body.classList.toggle("solilu-unsaved-bar-visible", visible);
+    if (labelEl) {
+      labelEl.textContent =
+        dirty.length > 1 ? cm.unsavedChangesCount(dirty.length) : cm.unsavedChangesLabel;
+    }
+  };
+
+  const restoreLivePreviews = () => {
+    // Restore theme color CSS variable + preset highlight + custom hex label
+    const themeInput = document.getElementById("input-theme-color") as HTMLInputElement | null;
+    const restoredHex = (themeInput?.value || initialThemeColor).toLowerCase();
+    if (/^#[0-9a-f]{6}$/.test(restoredHex)) {
+      document.documentElement.style.setProperty("--solilu-brand", restoredHex);
+      const customHexLabel = document.getElementById("custom-theme-hex");
+      if (customHexLabel) customHexLabel.textContent = restoredHex;
+      document.querySelectorAll<HTMLButtonElement>("[data-theme-preset]").forEach((btn) => {
+        const isMatch = btn.dataset.themePreset?.toLowerCase() === restoredHex;
+        btn.classList.toggle("ring-2", isMatch);
+        btn.classList.toggle("ring-stone-700", isMatch);
+        btn.classList.toggle("ring-offset-2", isMatch);
+      });
+    }
+
+    // Restore color mode dataset attribute
+    const colorModeSelect = document.getElementById("input-color-mode") as HTMLSelectElement | null;
+    const restoredMode = colorModeSelect?.value || initialColorMode;
+    if (restoredMode === "dark" || restoredMode === "light" || restoredMode === "system") {
+      document.documentElement.dataset.theme = restoredMode;
+    }
+
+    // Restore profile avatar / header previews
+    document
+      .querySelectorAll<HTMLInputElement>("input[type='file'][data-preview-img]")
+      .forEach((input) => {
+        const targetId = input.dataset.previewImg;
+        const hideId = input.dataset.previewHide;
+        const imgEl = targetId
+          ? (document.getElementById(targetId) as HTMLImageElement | null)
+          : null;
+        if (imgEl) {
+          const blobUrl = imgEl.dataset.blobUrl;
+          if (blobUrl) {
+            URL.revokeObjectURL(blobUrl);
+            delete imgEl.dataset.blobUrl;
+          }
+          const origSrc = imgEl.dataset.origSrc ?? "";
+          if (origSrc) {
+            imgEl.src = origSrc;
+          } else {
+            imgEl.removeAttribute("src");
+          }
+          imgEl.classList.toggle("hidden", imgEl.dataset.origHidden === "1");
+        }
+        if (hideId) {
+          const hideEl = document.getElementById(hideId);
+          if (hideEl) {
+            hideEl.classList.toggle("hidden", hideEl.dataset.origHidden === "1");
+          }
+        }
+      });
+  };
+
+  const rebindForms = () => {
+    setBarBusy(false);
+    initialThemeColor =
+      document.documentElement.style.getPropertyValue("--solilu-brand").trim() || "#22c55e";
+    initialColorMode = document.documentElement.dataset.theme || "system";
+
+    const scope = document.querySelector<HTMLElement>('[data-ajax-nav-scope="replace"]') ?? document;
+    const forms = Array.from(scope.querySelectorAll<HTMLFormElement>('form[data-dirty-save-form="1"]'));
+    tracked = forms.map((form) => {
+      if (form.dataset.dirtyTracked !== "1") {
+        form.dataset.dirtyTracked = "1";
+        form.addEventListener("input", syncBarUi);
+        form.addEventListener("change", syncBarUi);
+        form.addEventListener("submit", (event) => {
+          if (!event.defaultPrevented && !isBarSaving) {
+            setBarBusy(true);
+          }
+        });
+      }
+      return { form, snapshot: captureFormSnapshot(form) };
+    });
+    syncBarUi();
+  };
+
+  discardBtn.addEventListener("click", () => {
+    if (isBarSaving) return;
+    for (const entry of tracked) {
+      if (isSnapshotDirty(entry.snapshot)) {
+        entry.form.reset();
+      }
+    }
+    restoreLivePreviews();
+    syncBarUi();
+  });
+
+  saveBtn.addEventListener("click", async () => {
+    if (isBarSaving) return;
+    const dirty = getDirtyForms();
+    if (dirty.length === 0) {
+      syncBarUi();
+      return;
+    }
+
+    // Validate all dirty forms before submitting any of them
+    for (const form of dirty) {
+      if (!form.reportValidity()) {
+        return;
+      }
+    }
+
+    // Order /admin/settings last so any locale change reload happens after other dirty forms are saved
+    const ordered = [...dirty].sort((a, b) => {
+      const aIsSettings = (a.getAttribute("action") ?? "") === "/admin/settings" ? 1 : 0;
+      const bIsSettings = (b.getAttribute("action") ?? "") === "/admin/settings" ? 1 : 0;
+      return aIsSettings - bIsSettings;
+    });
+
+    setBarBusy(true);
+
+    try {
+      // Save preceding dirty forms sequentially via AJAX
+      for (let i = 0; i < ordered.length - 1; i++) {
+        const form = ordered[i]!;
+        const res = await submitFormAjax(form);
+        if (!res.ok) {
+          showToast(res.error, 3200);
+          setBarBusy(false);
+          syncBarUi();
+          return;
+        }
+        const entry = tracked.find((t) => t.form === form);
+        if (entry) {
+          form.querySelectorAll<HTMLInputElement>('input[type="file"]').forEach((fi) => {
+            fi.value = "";
+          });
+          entry.snapshot = captureFormSnapshot(form);
+        }
+      }
+
+      // Submit the final form through the standard AJAX handler (swaps DOM in place, preserves scroll, shows toast)
+      const finalForm = ordered[ordered.length - 1]!;
+      const primarySubmitter =
+        finalForm.querySelector<HTMLButtonElement>(
+          'button[type="submit"]:not([formaction]):not(:disabled)',
+        ) ?? undefined;
+      finalForm.requestSubmit(primarySubmitter);
+    } catch {
+      showToast(cm.networkError, 3200);
+      setBarBusy(false);
+      syncBarUi();
+    }
+  });
+
+  window.addEventListener("solilu:ajax-form-settled", (event) => {
+    const detail = (event as CustomEvent<{ form?: HTMLFormElement; ok?: boolean }>).detail;
+    if (detail?.ok === false) {
+      setBarBusy(false);
+      syncBarUi();
+    }
+  });
+
+  rebindForms();
+  return rebindForms;
+}
+
 bindAdminSettingsControls();
-window.addEventListener("solilu:admin-dom-updated", bindAdminSettingsControls);
+const rebindAdminUnsavedBar = initAdminUnsavedBar();
+window.addEventListener("solilu:admin-dom-updated", () => {
+  bindAdminSettingsControls();
+  rebindAdminUnsavedBar();
+});
 
 // 4. Offline Draft Storage (IndexedDB) + Online/Offline Awareness for PWA Composer
 const DRAFT_DB_NAME = "solilu-drafts";

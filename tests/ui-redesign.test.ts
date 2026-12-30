@@ -350,6 +350,11 @@ describe("Issue #32 UI brush-up: Air redesign, floating modals, profile auto-lin
     expect(settingsHtml).toContain("外観・テーマ");
     expect(settingsHtml).toContain("アイコン");
     expect(settingsHtml).toContain("タイムライン表示");
+    expect(settingsHtml).toContain('id="solilu-unsaved-bar"');
+    expect(settingsHtml).toContain("data-unsaved-bar-save");
+    expect(settingsHtml).toContain("data-unsaved-bar-discard");
+    expect(settingsHtml).toContain("data-solilu-fab");
+    expect(settingsHtml.match(/data-dirty-save-form="1"/g)?.length).toBe(5);
   });
 
   it("supports adding, removing, and updating ALT on attachments when editing a post", async () => {
