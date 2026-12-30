@@ -10,6 +10,7 @@ export interface ClientMessages {
   draftRestored: string;
   draftSaved: string;
   removeImage: string;
+  editAlt: string;
   maxImagesWarning: (max: number) => string;
   unsupportedMediaWarning: string;
   preparingVideo: string;
@@ -29,6 +30,15 @@ export interface ClientMessages {
   postLengthCounter: (len: number, max: number) => string;
   postLengthExceeded: (len: number, max: number, over: number) => string;
   networkError: string;
+  toastHandleCopied: string;
+  toastUrlCopied: string;
+  toastPostPublished: string;
+  toastPostUpdated: string;
+  toastPostDeleted: string;
+  toastLoadFailed: string;
+  replyBannerPrefix: string;
+  visibilityPublicLabel: string;
+  visibilityFollowersLabel: string;
 }
 
 const JA_CLIENT: ClientMessages = {
@@ -43,6 +53,7 @@ const JA_CLIENT: ClientMessages = {
   draftRestored: "下書きを復元しました",
   draftSaved: "保存済",
   removeImage: "削除",
+  editAlt: "ALT を編集",
   maxImagesWarning: (max) => `画像・動画は最大 ${max} 件まで添付できます。超過分は除外されました。`,
   unsupportedMediaWarning:
     "対応形式は画像（JPEG/PNG/WebP/AVIF/GIF・10MBまで）と動画（MP4/WebM・100MBまで）です。",
@@ -65,6 +76,15 @@ const JA_CLIENT: ClientMessages = {
   postLengthExceeded: (len, max, over) =>
     `${len.toLocaleString("ja-JP")} / ${max.toLocaleString("ja-JP")} 文字（${over.toLocaleString("ja-JP")} 文字超過しています）`,
   networkError: "通信エラーが発生しました。しばらくしてから再度お試しください。",
+  toastHandleCopied: "ハンドルをコピーしました",
+  toastUrlCopied: "投稿のURLをコピーしました",
+  toastPostPublished: "投稿しました",
+  toastPostUpdated: "投稿を更新しました",
+  toastPostDeleted: "投稿を削除しました",
+  toastLoadFailed: "読み込みに失敗しました",
+  replyBannerPrefix: "↳ スレッド返信: ",
+  visibilityPublicLabel: "パブリック",
+  visibilityFollowersLabel: "フォロワー限定",
 };
 
 const EN_CLIENT: ClientMessages = {
@@ -79,6 +99,7 @@ const EN_CLIENT: ClientMessages = {
   draftRestored: "Draft restored",
   draftSaved: "Saved",
   removeImage: "Remove",
+  editAlt: "Edit ALT text",
   maxImagesWarning: (max) => `Up to ${max} images/videos can be attached. Extra files were skipped.`,
   unsupportedMediaWarning:
     "Supported formats: images (JPEG/PNG/WebP/AVIF/GIF, up to 10 MB) and videos (MP4/WebM, up to 100 MB).",
@@ -101,6 +122,15 @@ const EN_CLIENT: ClientMessages = {
   postLengthExceeded: (len, max, over) =>
     `${len.toLocaleString("en-US")} / ${max.toLocaleString("en-US")} characters (${over.toLocaleString("en-US")} over the limit)`,
   networkError: "A network error occurred. Please try again.",
+  toastHandleCopied: "Handle copied",
+  toastUrlCopied: "Post URL copied",
+  toastPostPublished: "Post published",
+  toastPostUpdated: "Post updated",
+  toastPostDeleted: "Post deleted",
+  toastLoadFailed: "Failed to load",
+  replyBannerPrefix: "↳ Reply: ",
+  visibilityPublicLabel: "Public",
+  visibilityFollowersLabel: "Followers",
 };
 
 export function getClientMessages(): ClientMessages {

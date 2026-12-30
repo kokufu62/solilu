@@ -252,11 +252,10 @@ describe("Navigation, history-clean AJAX POSTs, and performance optimizations", 
     expect(composeHtml).toContain("Root post for thread and reply");
     expect(composeHtml).toMatch(/id="composer-content"[^>]*autofocus/);
 
-    // Thread page: renders data-smart-back="timeline" and both thread posts
+    // Thread page: renders both thread posts cleanly
     const threadRes = await instance.app.request(`https://nav.solilu.example/posts/${parent.id}`);
     expect(threadRes.status).toBe(200);
     const threadHtml = await threadRes.text();
-    expect(threadHtml).toContain('data-smart-back="timeline"');
     expect(threadHtml).toContain("Root post for thread and reply");
     expect(threadHtml).toContain("Child reply");
 

@@ -1,9 +1,11 @@
 // Shared client-side navigation & history helpers:
 // - Keeps transient form pages (/admin/compose, /admin/posts/:id/edit, /admin/login) out of Back history
-// - Prevents duplicate history entries on settings saves & post deletes
-// - Preserves timeline filter/scroll position on "Back" links when returning to same-origin referrer
+// - Prevents duplicate history entries & scroll jumps on settings saves (AJAX DOM swap + toast)
+// - Handles in-place post deletion on timeline and remaining-thread redirects on /posts/:id
+// - Closes open post menus on navigation / bfcache restore so menus never flash open on return
 import { getClientMessages } from "../../i18n/client.js";
 import { setButtonLoading } from "./button-loading.js";
+import { showToast } from "./toast.js";
 
 const REFRESH_ON_BACK_KEY = "solilu_refresh_on_back";
 
@@ -11,6 +13,12 @@ interface SoliluNavWindow extends Window {
   __soliluBackRefreshInit?: boolean;
   __soliluSmartBackInit?: boolean;
   __soliluAjaxNavInit?: boolean;
+}
+
+export function closeAllPostMenus(): void {
+  document.querySelectorAll<HTMLDetailsElement>("details[data-post-menu][open]").forEach((el) => {
+    el.open = false;
+  });
 }
 
 function canSafelyGoBack(): boolean {
@@ -37,6 +45,7 @@ export function navigateAfterSubmit(
   redirectUrl: string,
   options: { allowBack?: boolean } = {},
 ): void {
+  closeAllPostMenus();
   let target: URL;
   try {
     target = new URL(redirectUrl, window.location.origin);
@@ -92,7 +101,13 @@ export function initBackRefreshGuard(): void {
   if (win.__soliluBackRefreshInit) return;
   win.__soliluBackRefreshInit = true;
 
+  // Always close post menus before page is cached in bfcache
+  window.addEventListener("pagehide", () => {
+    closeAllPostMenus();
+  });
+
   window.addEventListener("pageshow", (event) => {
+    closeAllPostMenus();
     try {
       const expected = sessionStorage.getItem(REFRESH_ON_BACK_KEY);
       if (!expected) return;
@@ -110,10 +125,14 @@ export function initBackRefreshGuard(): void {
 export function stripFlashQueryParam(): void {
   try {
     const url = new URL(window.location.href);
+    const msg = url.searchParams.get("msg");
     if (!url.searchParams.has("msg")) return;
     url.searchParams.delete("msg");
     const next = `${url.pathname}${url.search}${url.hash}`;
     window.history.replaceState(window.history.state, "", next);
+    if (msg) {
+      showToast(msg);
+    }
   } catch {
     // ignore history errors
   }
@@ -212,6 +231,96 @@ export async function submitFormAjax(
   };
 }
 
+/**
+ * Replaces the settings/admin scope in-place after an AJAX POST while preserving
+ * exact scroll position and <details> open states, and displays the flash message as a toast.
+ */
+async function refreshReplaceScopeInPlace(redirectUrl: string): Promise<boolean> {
+  let target: URL;
+  try {
+    target = new URL(redirectUrl, window.location.origin);
+  } catch {
+    return false;
+  }
+  if (target.origin !== window.location.origin || target.pathname !== window.location.pathname) {
+    return false;
+  }
+
+  const currentScope = document.querySelector<HTMLElement>('[data-ajax-nav-scope="replace"]');
+  if (!currentScope) return false;
+
+  const savedScrollY = window.scrollY;
+  const openDetailsKeys = new Set<string>();
+  currentScope.querySelectorAll<HTMLDetailsElement>("details[open]").forEach((d, idx) => {
+    openDetailsKeys.add(d.dataset.keepOpenKey || `idx:${idx}`);
+  });
+
+  const flashMsg = target.searchParams.get("msg") ?? "";
+  // Fetch clean URL (without ?msg= so flash banner doesn't cause layout shift above scrolled viewport)
+  const cleanUrl = new URL(target.href);
+  cleanUrl.searchParams.delete("msg");
+
+  try {
+    const res = await fetch(cleanUrl.href, {
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { Accept: "text/html" },
+    });
+    if (!res.ok) return false;
+    const html = await res.text();
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const nextScope = doc.querySelector<HTMLElement>('[data-ajax-nav-scope="replace"]');
+    if (!nextScope) return false;
+
+    // If locale changed, do a clean navigation so cached client-side i18n strings refresh too
+    const nextHtml = doc.documentElement;
+    if (nextHtml.lang && nextHtml.lang !== document.documentElement.lang) {
+      return false;
+    }
+    const nextTheme = nextHtml.dataset.theme;
+    if (nextTheme) document.documentElement.dataset.theme = nextTheme;
+    const nextBrand = nextHtml.style.getPropertyValue("--solilu-brand");
+    if (nextBrand) document.documentElement.style.setProperty("--solilu-brand", nextBrand);
+    if (doc.title) document.title = doc.title;
+
+    // Swap main settings scope
+    currentScope.innerHTML = nextScope.innerHTML;
+
+    // Restore <details> open states so sections the user was editing stay open
+    currentScope.querySelectorAll<HTMLDetailsElement>("details").forEach((d, idx) => {
+      const key = d.dataset.keepOpenKey || `idx:${idx}`;
+      if (openDetailsKeys.has(key)) {
+        d.open = true;
+      }
+    });
+
+    // Also update sidebar and mobile header so site name, profile, icons, language, and badges stay in sync
+    const curSidebar = document.getElementById("solilu-sidebar-content");
+    const nextSidebar = doc.getElementById("solilu-sidebar-content");
+    if (curSidebar && nextSidebar) {
+      curSidebar.innerHTML = nextSidebar.innerHTML;
+    }
+    const curMobileHeader = document.getElementById("solilu-mobile-header");
+    const nextMobileHeader = doc.getElementById("solilu-mobile-header");
+    if (curMobileHeader && nextMobileHeader) {
+      curMobileHeader.innerHTML = nextMobileHeader.innerHTML;
+    }
+
+    // Keep exact scroll position without jumping to top
+    window.scrollTo({ top: savedScrollY, behavior: "instant" as ScrollBehavior });
+
+    if (flashMsg) {
+      showToast(flashMsg);
+    }
+
+    // Notify admin-client.ts to re-bind interactive controls inside replaced DOM
+    window.dispatchEvent(new CustomEvent("solilu:admin-dom-updated"));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function initAjaxNavForms(): void {
   const win = window as SoliluNavWindow;
   if (win.__soliluAjaxNavInit) return;
@@ -231,6 +340,12 @@ export function initAjaxNavForms(): void {
     if (form.dataset.soliluSubmitting === "1") return;
     form.dataset.soliluSubmitting = "1";
 
+    // Close post menu immediately so it never flashes open during or after submission
+    const parentMenu = form.closest<HTMLDetailsElement>("details[data-post-menu]");
+    if (parentMenu) {
+      parentMenu.open = false;
+    }
+
     const submitter =
       event.submitter instanceof HTMLButtonElement
         ? event.submitter
@@ -246,9 +361,36 @@ export function initAjaxNavForms(): void {
       errorEl.classList.add("hidden");
     }
 
+    const deletePostId = form.dataset.deletePostId;
+    const deleteRootId = form.dataset.deleteRootId || null;
+
     try {
       const result = await submitFormAjax(form, submitter);
       if (result.ok) {
+        // Case 1: Deleting a post directly on timeline -> remove card in place with toast
+        if (deletePostId && document.getElementById("solilu-timeline-list")) {
+          window.dispatchEvent(
+            new CustomEvent("solilu:post-deleted", {
+              detail: {
+                postId: deletePostId,
+                rootPostId: deleteRootId,
+                redirectUrl: result.redirectUrl,
+              },
+            }),
+          );
+          delete form.dataset.soliluSubmitting;
+          if (submitter) setButtonLoading(submitter, false);
+          return;
+        }
+
+        // Case 2: Settings / Admin form with mode="replace" -> swap DOM in place, keep scroll, show toast
+        if (mode === "replace") {
+          const swapped = await refreshReplaceScopeInPlace(result.redirectUrl);
+          if (swapped) {
+            return;
+          }
+        }
+
         navigateAfterSubmit(result.redirectUrl, { allowBack: mode === "back" });
         return;
       }
@@ -256,7 +398,7 @@ export function initAjaxNavForms(): void {
         errorEl.textContent = result.error;
         errorEl.classList.remove("hidden");
       } else {
-        window.alert(result.error);
+        showToast(result.error, 3200);
       }
     } catch {
       const msg = getClientMessages().networkError;
@@ -264,7 +406,7 @@ export function initAjaxNavForms(): void {
         errorEl.textContent = msg;
         errorEl.classList.remove("hidden");
       } else {
-        window.alert(msg);
+        showToast(msg, 3200);
       }
     }
 
