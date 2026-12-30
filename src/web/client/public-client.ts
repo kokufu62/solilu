@@ -457,32 +457,15 @@ document.addEventListener("click", async (event) => {
   const target = event.target as HTMLElement | null;
   if (!target) return;
 
-  // 0. Header / brand server name link: scroll smoothly to top while preserving active search/date/tag filters on timeline
+  // 0. Header / brand server name link: jump immediately to the top of the current page on any screen
   const brandLink = target.closest<HTMLAnchorElement>("[data-header-brand-link]");
   if (brandLink && isPlainLeftClick(event)) {
-    const onTimeline = Boolean(
-      document.getElementById("solilu-timeline-list") ||
-        document.getElementById("solilu-timeline-empty"),
-    );
-    if (onTimeline) {
-      const params = new URLSearchParams(window.location.search);
-      const hasFilter =
-        Boolean(
-          params.get("q") ||
-            params.get("from") ||
-            params.get("to") ||
-            params.get("sort") === "asc",
-        ) || window.location.pathname.startsWith("/tags/");
-      if (hasFilter || window.scrollY > 0) {
-        event.preventDefault();
-        closeDrawer();
-        const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-        window.requestAnimationFrame(() => {
-          window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
-        });
-        return;
-      }
-    }
+    event.preventDefault();
+    closeDrawer();
+    window.requestAnimationFrame(() => {
+      window.scrollTo(0, 0);
+    });
+    return;
   }
 
   // 1. Copy handle button
