@@ -465,13 +465,21 @@ document.addEventListener("click", async (event) => {
         document.getElementById("solilu-timeline-empty"),
     );
     if (onTimeline) {
+      const params = new URLSearchParams(window.location.search);
       const hasFilter =
-        Boolean(window.location.search) || window.location.pathname.startsWith("/tags/");
+        Boolean(
+          params.get("q") ||
+            params.get("from") ||
+            params.get("to") ||
+            params.get("sort") === "asc",
+        ) || window.location.pathname.startsWith("/tags/");
       if (hasFilter || window.scrollY > 0) {
         event.preventDefault();
         closeDrawer();
         const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-        window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
+        window.requestAnimationFrame(() => {
+          window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
+        });
         return;
       }
     }
