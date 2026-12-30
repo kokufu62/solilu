@@ -206,7 +206,7 @@ export function PostCard({
   csrfToken,
   returnTo = "/",
   highlight = false,
-  showThreadConnector = false,
+  threadDepth = 0,
   expandCwByDefault = false,
   showSensitiveWithoutCw = false,
   mediaThumbnailSize = "large",
@@ -223,7 +223,7 @@ export function PostCard({
   csrfToken?: string;
   returnTo?: string;
   highlight?: boolean;
-  showThreadConnector?: boolean;
+  threadDepth?: number;
   expandCwByDefault?: boolean;
   showSensitiveWithoutCw?: boolean;
   mediaThumbnailSize?: MediaThumbnailSize;
@@ -448,20 +448,28 @@ export function PostCard({
         highlight ? "bg-green-50/55" : "bg-white"
       }`;
 
+  const visualThreadDepth = !isTimeline && threadDepth > 0 ? Math.min(threadDepth, 4) : 0;
+  const threadIndentClass =
+    visualThreadDepth === 1
+      ? "ml-1 border-l-2 border-green-200/80 pl-3.5 sm:ml-2 sm:pl-4"
+      : visualThreadDepth === 2
+        ? "ml-4 border-l-2 border-green-200/80 pl-3.5 sm:ml-6 sm:pl-4"
+        : visualThreadDepth === 3
+          ? "ml-7 border-l-2 border-green-200/80 pl-3.5 sm:ml-10 sm:pl-4"
+          : visualThreadDepth >= 4
+            ? "ml-10 border-l-2 border-green-200/80 pl-3.5 sm:ml-14 sm:pl-4"
+            : "";
+
   return (
     <article
       data-post-id={post.id}
       data-post-card={variant}
       data-post-visibility={post.visibility}
       data-post-preview={replyPreview}
+      data-thread-depth={!isTimeline ? String(threadDepth) : undefined}
       class={articleClass}
     >
-      {showThreadConnector && (
-        <div
-          aria-hidden="true"
-          class="pointer-events-none absolute left-6 bottom-0 h-2.5 w-0.5 translate-y-1/2 bg-green-300 z-10"
-        />
-      )}
+      <div class={threadIndentClass || undefined}>
 
       {isTimeline && post.inReplyToPostId && (
         <div class="mb-1.5 flex">
@@ -731,6 +739,7 @@ export function PostCard({
           </details>
         </div>
       </footer>
+      </div>
     </article>
   );
 }

@@ -4,7 +4,13 @@ import path from "node:path";
 import { eq } from "drizzle-orm";
 import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createAndFederatePost, getPostWithAttachments } from "../src/ap/posts.js";
+import {
+  createAndFederatePost,
+  deleteAndFederatePost,
+  getPostWithAttachments,
+  getThreadForPost,
+  orderThreadPostsAsTree,
+} from "../src/ap/posts.js";
 import { createApp, type AppInstance } from "../src/app.js";
 import { createAdminSession, SESSION_COOKIE_NAME } from "../src/auth/session.js";
 import { initializeSoloInstance } from "../src/cli/init.js";
@@ -426,5 +432,60 @@ describe("Issue #32 UI brush-up: Air redesign, floating modals, profile auto-lin
     // Removed attachment's file is cleaned up from storage while kept file remains
     expect(await instance.mediaStorage.getLocalFile?.(stored2.storagePath)).toBeNull();
     expect(await instance.mediaStorage.getLocalFile?.(stored1.storagePath)).not.toBeNull();
+  });
+
+  it("orders branching threads in depth-first tree order with indented guide borders and handles deleted intermediate parents", async () => {
+    const postA = await createAndFederatePost(dbCtx, config, instance.federation, {
+      contentMarkdown: "Branch Root A",
+    });
+    const postB = await createAndFederatePost(dbCtx, config, instance.federation, {
+      contentMarkdown: "Branch Child B",
+      inReplyToPostId: postA.id,
+    });
+    const postC = await createAndFederatePost(dbCtx, config, instance.federation, {
+      contentMarkdown: "Branch Child C",
+      inReplyToPostId: postA.id,
+    });
+    const postB2 = await createAndFederatePost(dbCtx, config, instance.federation, {
+      contentMarkdown: "Branch Grandchild B2",
+      inReplyToPostId: postB.id,
+    });
+
+    // Tree order groups B2 directly under B before C: A(0) -> B(1) -> B2(2) -> C(1)
+    const thread = await getThreadForPost(dbCtx, postA.id);
+    const ordered = orderThreadPostsAsTree(thread);
+    expect(ordered.map((item) => ({ id: item.post.id, depth: item.depth }))).toEqual([
+      { id: postA.id, depth: 0 },
+      { id: postB.id, depth: 1 },
+      { id: postB2.id, depth: 2 },
+      { id: postC.id, depth: 1 },
+    ]);
+
+    // Rendered /posts/:id reflects tree order, depth attributes, and left guide borders without vertical connectors
+    const threadHtml = await (
+      await instance.app.request(`https://ui.solilu.example/posts/${postA.id}`)
+    ).text();
+    const idxA = threadHtml.indexOf("Branch Root A");
+    const idxB = threadHtml.indexOf("Branch Child B");
+    const idxB2 = threadHtml.indexOf("Branch Grandchild B2");
+    const idxC = threadHtml.indexOf("Branch Child C");
+    expect(idxA).toBeGreaterThan(-1);
+    expect(idxA).toBeLessThan(idxB);
+    expect(idxB).toBeLessThan(idxB2);
+    expect(idxB2).toBeLessThan(idxC);
+    expect(threadHtml).toContain('data-thread-depth="0"');
+    expect(threadHtml).toContain('data-thread-depth="1"');
+    expect(threadHtml).toContain('data-thread-depth="2"');
+    expect(threadHtml).toContain("border-l-2 border-green-200/80");
+    expect(threadHtml).not.toContain("translate-y-1/2 bg-green-300");
+
+    // Deleting intermediate parent B keeps orphaned B2 safely nested at depth 1 under A
+    await deleteAndFederatePost(dbCtx, config, instance.federation, postB.id);
+    const afterDelete = orderThreadPostsAsTree(await getThreadForPost(dbCtx, postA.id));
+    expect(afterDelete.map((item) => ({ id: item.post.id, depth: item.depth }))).toEqual([
+      { id: postA.id, depth: 0 },
+      { id: postC.id, depth: 1 },
+      { id: postB2.id, depth: 1 },
+    ]);
   });
 });
