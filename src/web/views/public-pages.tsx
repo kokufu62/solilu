@@ -1,5 +1,5 @@
 import { raw } from "hono/html";
-import type { PostWithAttachments } from "../../ap/posts.js";
+import { orderThreadPostsAsTree, type PostWithAttachments } from "../../ap/posts.js";
 import type { ActorRow, SiteSettingsRow } from "../../db/schema.js";
 import { getMessages } from "../../i18n/index.js";
 import { PostCard } from "./components.js";
@@ -214,6 +214,7 @@ export function ThreadPage({
 }) {
   const t = getMessages(settings.locale);
   const threadReturnTo = returnTo ?? `/posts/${focusPostId}`;
+  const orderedThread = orderThreadPostsAsTree(threadPosts);
   return (
     <Layout
       title={t.thread}
@@ -230,7 +231,7 @@ export function ThreadPage({
         id="solilu-thread-list"
         class="solilu-air-card divide-y divide-green-100/80 border-x-0 border-t-0 bg-white sm:rounded-2xl sm:border"
       >
-        {threadPosts.map((post, idx) => (
+        {orderedThread.map(({ post, depth }) => (
           <PostCard
             key={post.id}
             post={post}
@@ -242,7 +243,7 @@ export function ThreadPage({
             csrfToken={csrfToken}
             returnTo={threadReturnTo}
             highlight={post.id === focusPostId}
-            showThreadConnector={idx < threadPosts.length - 1}
+            threadDepth={depth}
             expandCwByDefault={settings.expandCwByDefault}
             showSensitiveWithoutCw={settings.showSensitiveWithoutCw}
             mediaThumbnailSize={settings.mediaThumbnailSize}

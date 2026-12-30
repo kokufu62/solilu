@@ -599,6 +599,78 @@ export async function getThreadForPost(
   });
 }
 
+export interface ThreadedPostItem {
+  post: PostWithAttachments;
+  depth: number;
+}
+
+/**
+ * Orders a flat list of thread posts (already sorted chronologically) into depth-first
+ * tree order with per-item nesting depth. Safely handles branching threads and orphaned
+ * replies whose direct parent was deleted.
+ */
+export function orderThreadPostsAsTree(
+  threadPosts: PostWithAttachments[],
+): ThreadedPostItem[] {
+  if (threadPosts.length === 0) return [];
+  const byId = new Map(threadPosts.map((p) => [p.id, p]));
+  const childrenByParent = new Map<string, PostWithAttachments[]>();
+  const roots: PostWithAttachments[] = [];
+
+  for (const post of threadPosts) {
+    const parentId = post.inReplyToPostId;
+    if (parentId && parentId !== post.id && byId.has(parentId)) {
+      const list = childrenByParent.get(parentId) ?? [];
+      list.push(post);
+      childrenByParent.set(parentId, list);
+    } else {
+      roots.push(post);
+    }
+  }
+
+  const byChrono = (a: PostWithAttachments, b: PostWithAttachments) =>
+    a.publishedAt.getTime() - b.publishedAt.getTime() || a.id.localeCompare(b.id);
+
+  roots.sort((a, b) => {
+    const aIsTrueRoot = a.inReplyToPostId === null ? 0 : 1;
+    const bIsTrueRoot = b.inReplyToPostId === null ? 0 : 1;
+    if (aIsTrueRoot !== bIsTrueRoot) return aIsTrueRoot - bIsTrueRoot;
+    return byChrono(a, b);
+  });
+  for (const list of childrenByParent.values()) {
+    list.sort(byChrono);
+  }
+
+  const hasTrueRoot = roots.some((r) => r.inReplyToPostId === null);
+  const result: ThreadedPostItem[] = [];
+  const visited = new Set<string>();
+
+  const visit = (post: PostWithAttachments, depth: number) => {
+    if (visited.has(post.id)) return;
+    visited.add(post.id);
+    result.push({ post, depth });
+    const children = childrenByParent.get(post.id);
+    if (children) {
+      for (const child of children) {
+        visit(child, depth + 1);
+      }
+    }
+  };
+
+  for (const root of roots) {
+    const initialDepth = hasTrueRoot && root.inReplyToPostId !== null ? 1 : 0;
+    visit(root, initialDepth);
+  }
+
+  for (const post of threadPosts) {
+    if (!visited.has(post.id)) {
+      visit(post, 0);
+    }
+  }
+
+  return result;
+}
+
 /**
  * Given a post that was just deleted, finds a remaining undeleted post in the same
  * thread (preferring the direct parent, then the root, then the earliest remaining post).
