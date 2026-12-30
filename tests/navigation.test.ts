@@ -252,12 +252,23 @@ describe("Navigation, history-clean AJAX POSTs, and performance optimizations", 
     expect(composeHtml).toContain("Root post for thread and reply");
     expect(composeHtml).toMatch(/id="composer-content"[^>]*autofocus/);
 
-    // Thread page: renders both thread posts cleanly
+    // Thread page: renders both thread posts cleanly and keeps header brand link pointed to "/"
     const threadRes = await instance.app.request(`https://nav.solilu.example/posts/${parent.id}`);
     expect(threadRes.status).toBe(200);
     const threadHtml = await threadRes.text();
     expect(threadHtml).toContain("Root post for thread and reply");
     expect(threadHtml).toContain("Child reply");
+    expect(threadHtml).toContain('href="/" data-header-brand-link="true"');
+
+    // Filtered timeline: header brand link preserves active search / date-range query params
+    const filteredRes = await instance.app.request(
+      "https://nav.solilu.example/?q=Root&from=2026-01-01&to=2026-12-31",
+    );
+    expect(filteredRes.status).toBe(200);
+    const filteredHtml = await filteredRes.text();
+    expect(filteredHtml).toContain(
+      'href="/?q=Root&amp;from=2026-01-01&amp;to=2026-12-31" data-header-brand-link="true"',
+    );
 
     // Admin settings page: uses grouped follower counts (active: 1, dead: 1) and data-ajax-nav-scope="replace"
     const adminRes = await instance.app.request("https://nav.solilu.example/admin", {
