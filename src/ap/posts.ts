@@ -32,6 +32,7 @@ export const MAX_POST_MARKDOWN_LEN = 30_000;
 
 export interface PostWithAttachments extends PostRow {
   attachments: PostAttachmentRow[];
+  threadReplyCount?: number;
 }
 
 export type PostVisibility = "public" | "followers";
@@ -59,6 +60,20 @@ export interface UpdatePostInput {
   contentMarkdown: string;
   cwSummary?: string | null;
   isSensitive?: boolean;
+  attachmentsUpdate?: {
+    keep: Array<{ id: string; altText: string }>;
+    added: Array<{
+      storagePath: string;
+      publicUrl: string;
+      mediaType: string;
+      altText: string;
+      width: number;
+      height: number;
+      blurhash: string | null;
+      posterStoragePath?: string | null;
+      posterUrl?: string | null;
+    }>;
+  };
 }
 
 export function buildNoteFromPost(
@@ -219,6 +234,7 @@ export function parseJstDateBoundary(
 async function attachMediaToPosts(
   dbCtx: DatabaseContext,
   rows: PostRow[],
+  options: { includeThreadReplyCounts?: boolean; includeFollowersOnly?: boolean } = {},
 ): Promise<PostWithAttachments[]> {
   if (rows.length === 0) return [];
   const ids = rows.map((r) => r.id);
@@ -235,9 +251,58 @@ async function attachMediaToPosts(
     attMap.set(att.postId, list);
   }
 
+  let replyCountMap: Map<string, number> | null = null;
+  if (options.includeThreadReplyCounts) {
+    const countConds = [
+      isNull(posts.deletedAt),
+      or(inArray(posts.rootPostId, ids), inArray(posts.inReplyToPostId, ids)),
+    ];
+    if (!options.includeFollowersOnly) {
+      countConds.push(eq(posts.visibility, "public"));
+    }
+    const relatedReplies = await dbCtx.db
+      .select({
+        id: posts.id,
+        rootPostId: posts.rootPostId,
+        inReplyToPostId: posts.inReplyToPostId,
+      })
+      .from(posts)
+      .where(and(...countConds));
+
+    const idSet = new Set(ids);
+    const uniqueRepliesPerPost = new Map<string, Set<string>>();
+    for (const rel of relatedReplies) {
+      if (rel.rootPostId && idSet.has(rel.rootPostId) && rel.id !== rel.rootPostId) {
+        let s = uniqueRepliesPerPost.get(rel.rootPostId);
+        if (!s) {
+          s = new Set<string>();
+          uniqueRepliesPerPost.set(rel.rootPostId, s);
+        }
+        s.add(rel.id);
+      }
+      if (
+        rel.inReplyToPostId &&
+        idSet.has(rel.inReplyToPostId) &&
+        rel.id !== rel.inReplyToPostId
+      ) {
+        let s = uniqueRepliesPerPost.get(rel.inReplyToPostId);
+        if (!s) {
+          s = new Set<string>();
+          uniqueRepliesPerPost.set(rel.inReplyToPostId, s);
+        }
+        s.add(rel.id);
+      }
+    }
+    replyCountMap = new Map<string, number>();
+    for (const [pid, set] of uniqueRepliesPerPost.entries()) {
+      replyCountMap.set(pid, set.size);
+    }
+  }
+
   return rows.map((p) => ({
     ...p,
     attachments: attMap.get(p.id) ?? [],
+    ...(replyCountMap ? { threadReplyCount: replyCountMap.get(p.id) ?? 0 } : {}),
   }));
 }
 
@@ -304,7 +369,10 @@ export async function listPublicPostsPage(
 
     const hasMore = rows.length > limit;
     const pageRows = hasMore ? rows.slice(0, limit) : rows;
-    const withAtts = await attachMediaToPosts(dbCtx, pageRows);
+    const withAtts = await attachMediaToPosts(dbCtx, pageRows, {
+      includeThreadReplyCounts: true,
+      includeFollowersOnly: Boolean(options.includeFollowersOnly),
+    });
     const last = pageRows[pageRows.length - 1];
     return {
       posts: withAtts,
@@ -336,7 +404,10 @@ export async function listPublicPostsPage(
     const candidateRows = normalizedTag
       ? rows.filter((r) => (r.hashtags ?? []).includes(normalizedTag))
       : rows;
-    const withAtts = await attachMediaToPosts(dbCtx, candidateRows);
+    const withAtts = await attachMediaToPosts(dbCtx, candidateRows, {
+      includeThreadReplyCounts: true,
+      includeFollowersOnly: Boolean(options.includeFollowersOnly),
+    });
     for (const p of withAtts) {
       if (keywords.length > 0) {
         const searchable = [
@@ -410,6 +481,41 @@ export async function getThreadForPost(
     .orderBy(asc(posts.publishedAt), asc(posts.id));
 
   return attachMediaToPosts(dbCtx, threadPosts.length > 0 ? threadPosts : [target]);
+}
+
+/**
+ * Given a post that was just deleted, finds a remaining undeleted post in the same
+ * thread (preferring the direct parent, then the root, then the earliest remaining post).
+ */
+export async function findRemainingThreadPostId(
+  dbCtx: DatabaseContext,
+  deletedPost: Pick<PostRow, "id" | "inReplyToPostId" | "rootPostId">,
+): Promise<string | null> {
+  const rootId = deletedPost.rootPostId ?? deletedPost.id;
+  const remaining = await dbCtx.db
+    .select({ id: posts.id })
+    .from(posts)
+    .where(
+      and(
+        isNull(posts.deletedAt),
+        or(eq(posts.id, rootId), eq(posts.rootPostId, rootId)),
+      ),
+    )
+    .orderBy(asc(posts.publishedAt), asc(posts.id));
+
+  const others = remaining.filter((r) => r.id !== deletedPost.id);
+  if (others.length === 0) return null;
+
+  if (
+    deletedPost.inReplyToPostId &&
+    others.some((r) => r.id === deletedPost.inReplyToPostId)
+  ) {
+    return deletedPost.inReplyToPostId;
+  }
+  if (others.some((r) => r.id === rootId)) {
+    return rootId;
+  }
+  return others[0]!.id;
 }
 
 export async function createAndFederatePost(
@@ -534,6 +640,7 @@ export async function updateAndFederatePost(
   federation: AppFederation,
   postId: string,
   input: UpdatePostInput,
+  mediaStorage?: MediaStorage,
 ): Promise<PostWithAttachments> {
   const [actorRow] = await dbCtx.db.select().from(actor).limit(1);
   if (!actorRow || actorRow.state !== "active") {
@@ -546,7 +653,33 @@ export async function updateAndFederatePost(
   }
 
   const trimmedMd = input.contentMarkdown.trim();
-  if (!trimmedMd && existing.attachments.length === 0) {
+  const attUpdate = input.attachmentsUpdate;
+
+  // Validate kept existing attachments against this post's own attachments
+  const existingAttById = new Map(existing.attachments.map((a) => [a.id, a]));
+  const keptItems: Array<{ row: PostAttachmentRow; altText: string }> = [];
+  const keptIdSet = new Set<string>();
+  const addedItems = attUpdate ? attUpdate.added.slice(0, 4) : [];
+
+  if (attUpdate) {
+    for (const k of attUpdate.keep) {
+      if (keptItems.length >= 4) break;
+      if (keptIdSet.has(k.id)) continue;
+      const found = existingAttById.get(k.id);
+      if (!found) continue;
+      keptIdSet.add(k.id);
+      keptItems.push({ row: found, altText: sanitizePlainText(k.altText, 1000) });
+    }
+    const maxNew = Math.max(0, 4 - keptItems.length);
+    if (addedItems.length > maxNew) {
+      addedItems.length = maxNew;
+    }
+  }
+
+  const resultingAttachmentCount = attUpdate
+    ? keptItems.length + addedItems.length
+    : existing.attachments.length;
+  if (!trimmedMd && resultingAttachmentCount === 0) {
     throw new Error("Post must contain text or at least one image");
   }
 
@@ -556,18 +689,92 @@ export async function updateAndFederatePost(
   const isSensitive = Boolean(input.isSensitive || cwSummary);
   const updatedAt = new Date();
 
-  const [updated] = await dbCtx.db
-    .update(posts)
-    .set({
-      contentMarkdown: trimmedMd,
-      contentHtml,
-      cwSummary,
-      isSensitive,
-      hashtags,
-      updatedAt,
-    })
-    .where(eq(posts.id, postId))
-    .returning();
+  const removedAtts = attUpdate
+    ? existing.attachments.filter((a) => !keptIdSet.has(a.id))
+    : [];
+
+  const { updated, finalAttachments } = await dbCtx.db.transaction(async (tx) => {
+    const [updatedPost] = await tx
+      .update(posts)
+      .set({
+        contentMarkdown: trimmedMd,
+        contentHtml,
+        cwSummary,
+        isSensitive,
+        hashtags,
+        updatedAt,
+      })
+      .where(eq(posts.id, postId))
+      .returning();
+
+    if (!attUpdate) {
+      return { updated: updatedPost!, finalAttachments: existing.attachments };
+    }
+
+    if (removedAtts.length > 0) {
+      await tx
+        .delete(postAttachments)
+        .where(
+          and(
+            eq(postAttachments.postId, postId),
+            inArray(
+              postAttachments.id,
+              removedAtts.map((a) => a.id),
+            ),
+          ),
+        );
+    }
+
+    const updatedKept: PostAttachmentRow[] = [];
+    for (let i = 0; i < keptItems.length; i++) {
+      const item = keptItems[i]!;
+      const [row] = await tx
+        .update(postAttachments)
+        .set({ altText: item.altText, sortOrder: i })
+        .where(and(eq(postAttachments.id, item.row.id), eq(postAttachments.postId, postId)))
+        .returning();
+      if (row) updatedKept.push(row);
+    }
+
+    let insertedAdded: PostAttachmentRow[] = [];
+    if (addedItems.length > 0) {
+      insertedAdded = await tx
+        .insert(postAttachments)
+        .values(
+          addedItems.map((att, idx) => ({
+            id: uuidv7(),
+            postId,
+            storagePath: att.storagePath,
+            publicUrl: att.publicUrl,
+            mediaType: att.mediaType,
+            altText: sanitizePlainText(att.altText, 1000),
+            width: att.width,
+            height: att.height,
+            blurhash: att.blurhash,
+            posterStoragePath: att.posterStoragePath ?? null,
+            posterUrl: att.posterUrl ?? null,
+            sortOrder: updatedKept.length + idx,
+          })),
+        )
+        .returning();
+    }
+
+    return {
+      updated: updatedPost!,
+      finalAttachments: [...updatedKept, ...insertedAdded],
+    };
+  });
+
+  if (mediaStorage && removedAtts.length > 0) {
+    const keysToDelete: string[] = [];
+    for (const att of removedAtts) {
+      keysToDelete.push(att.storagePath);
+      if (att.posterStoragePath) {
+        keysToDelete.push(att.posterStoragePath);
+      }
+    }
+    await Promise.allSettled(keysToDelete.map((k) => mediaStorage.delete(k)));
+  }
 
   let parentUri: string | null = null;
   if (existing.inReplyToPostId) {
@@ -579,7 +786,7 @@ export async function updateAndFederatePost(
     parentUri = parent?.uri ?? null;
   }
 
-  const fullPost: PostWithAttachments = { ...updated!, attachments: existing.attachments };
+  const fullPost: PostWithAttachments = { ...updated, attachments: finalAttachments };
 
   const recipients = await getActiveFollowerRecipients(dbCtx);
   if (recipients.length > 0) {

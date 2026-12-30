@@ -4,7 +4,7 @@ import { Readable } from "node:stream";
 import { inArray } from "drizzle-orm";
 import type { Context, Hono } from "hono";
 import { getUnreadFollowCount } from "../../ap/federation.js";
-import { getThreadForPost, listPublicPostsPage } from "../../ap/posts.js";
+import { getPostWithAttachments, getThreadForPost, listPublicPostsPage } from "../../ap/posts.js";
 import {
   getDomainAndParents,
   parseRemoteFollowInput,
@@ -181,6 +181,47 @@ export function registerPublicRoutes(
     return c.redirect("/", 302);
   });
 
+  // JSON partial endpoint for in-place timeline card refresh
+  // (Kept under /api/ so Fedify's /posts/{id} ActivityPub content negotiation never intercepts Accept: application/json)
+  app.get("/api/posts/:id/card", async (c) => {
+    const postId = c.req.param("id");
+    const [settings, [actorRow], session] = await Promise.all([
+      getOrDefaultSiteSettings(dbCtx),
+      dbCtx.db.select().from(actor).limit(1),
+      getAdminSession(c, dbCtx),
+    ]);
+    if (!actorRow || actorRow.state === "tombstoned") {
+      return c.json({ error: "Not found" }, 404);
+    }
+    const isAdmin = Boolean(session);
+    const post = await getPostWithAttachments(dbCtx, postId);
+    if (!post || post.deletedAt || (!isAdmin && post.visibility !== "public")) {
+      return c.json({ error: "Not found" }, 404);
+    }
+    const thread = await getThreadForPost(dbCtx, postId, { includeFollowersOnly: isAdmin });
+    const threadReplyCount = !post.inReplyToPostId && thread.length > 1 ? thread.length - 1 : 0;
+    const html = String(
+      <PostCard
+        key={post.id}
+        post={{ ...post, threadReplyCount }}
+        actorRow={actorRow}
+        origin={config.APP_ORIGIN}
+        locale={settings.locale}
+        timezone={settings.timezone}
+        isAdmin={isAdmin}
+        csrfToken={session?.csrfToken}
+        returnTo="/"
+        expandCwByDefault={settings.expandCwByDefault}
+        showSensitiveWithoutCw={settings.showSensitiveWithoutCw}
+        mediaThumbnailSize={settings.mediaThumbnailSize}
+        collapseLongPost
+        variant="timeline"
+      />,
+    );
+    c.header("Cache-Control", isAdmin ? "private, no-store" : "no-cache");
+    return c.json({ id: post.id, html });
+  });
+
   // Individual post & self-thread expansion (HTML; AP JSON-LD handled by Fedify first)
   app.get("/posts/:id", async (c) => {
     const postId = c.req.param("id");
@@ -199,6 +240,7 @@ export function registerPublicRoutes(
     if (isAdmin) {
       c.header("Cache-Control", "private, no-store");
     }
+
     const [thread, followBadgeCount] = await Promise.all([
       getThreadForPost(dbCtx, postId, {
         includeFollowersOnly: isAdmin,
@@ -247,6 +289,7 @@ export function registerPublicRoutes(
         actorRow={actorRow ?? null}
         origin={config.APP_ORIGIN}
         isAdmin={Boolean(session)}
+        csrfToken={session?.csrfToken}
         followBadgeCount={followBadgeCount}
       />,
     );
@@ -274,6 +317,7 @@ export function registerPublicRoutes(
         actorRow={actorRow ?? null}
         origin={config.APP_ORIGIN}
         isAdmin={Boolean(session)}
+        csrfToken={session?.csrfToken}
         followBadgeCount={followBadgeCount}
       />,
     );

@@ -11,6 +11,7 @@ import {
   stripFlashQueryParam,
   submitFormAjax,
 } from "./navigation.js";
+import { showToast } from "./toast.js";
 
 const cm = getClientMessages();
 initBackRefreshGuard();
@@ -99,50 +100,127 @@ if (setupBtn) {
   });
 }
 
-// 3. Add Secondary Passkey while authenticated
-const addPasskeyBtn = document.getElementById("btn-add-passkey") as HTMLButtonElement | null;
-if (addPasskeyBtn) {
-  addPasskeyBtn.addEventListener("click", async () => {
-    setButtonLoading(addPasskeyBtn, true, { disableButton: true });
-    const csrfToken = addPasskeyBtn.dataset.csrfToken ?? "";
-    const labelInput = document.getElementById("add-passkey-label") as HTMLInputElement | null;
-    const label = labelInput?.value?.trim() || "Backup Passkey";
-    try {
-      setAuthStatus(cm.waitingNewPasskeyCreate);
-      const optRes = await fetch("/admin/auth/register/options", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-CSRF-Token": csrfToken,
-        },
-        body: JSON.stringify({}),
-      });
-      if (!optRes.ok) {
-        const err = await optRes.json().catch(() => ({}));
-        throw new Error(err.error || cm.failedRegOptions);
-      }
-      const { challengeId, options } = await optRes.json();
-      const attestation = await startRegistration({ optionsJSON: options });
+// 3. Add Secondary Passkey & Admin Settings interactive controls (re-bindable after AJAX DOM swap)
+function bindAdminSettingsControls(): void {
+  const addPasskeyBtn = document.getElementById("btn-add-passkey") as HTMLButtonElement | null;
+  if (addPasskeyBtn && addPasskeyBtn.dataset.bound !== "1") {
+    addPasskeyBtn.dataset.bound = "1";
+    addPasskeyBtn.addEventListener("click", async () => {
+      setButtonLoading(addPasskeyBtn, true, { disableButton: true });
+      const csrfToken = addPasskeyBtn.dataset.csrfToken ?? "";
+      const labelInput = document.getElementById("add-passkey-label") as HTMLInputElement | null;
+      const label = labelInput?.value?.trim() || "Backup Passkey";
+      try {
+        setAuthStatus(cm.waitingNewPasskeyCreate);
+        const optRes = await fetch("/admin/auth/register/options", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-CSRF-Token": csrfToken,
+          },
+          body: JSON.stringify({}),
+        });
+        if (!optRes.ok) {
+          const err = await optRes.json().catch(() => ({}));
+          throw new Error(err.error || cm.failedRegOptions);
+        }
+        const { challengeId, options } = await optRes.json();
+        const attestation = await startRegistration({ optionsJSON: options });
 
-      const verifyRes = await fetch("/admin/auth/register/verify", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-CSRF-Token": csrfToken,
-        },
-        body: JSON.stringify({ challengeId, label, response: attestation }),
-      });
-      if (!verifyRes.ok) {
-        const err = await verifyRes.json().catch(() => ({}));
-        throw new Error(err.error || cm.failedPasskeyReg);
+        const verifyRes = await fetch("/admin/auth/register/verify", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-CSRF-Token": csrfToken,
+          },
+          body: JSON.stringify({ challengeId, label, response: attestation }),
+        });
+        if (!verifyRes.ok) {
+          const err = await verifyRes.json().catch(() => ({}));
+          throw new Error(err.error || cm.failedPasskeyReg);
+        }
+        window.location.replace(`/admin?msg=${encodeURIComponent(cm.passkeyAdded)}`);
+      } catch (err) {
+        setAuthStatus(err instanceof Error ? err.message : String(err), true);
+        setButtonLoading(addPasskeyBtn, false);
       }
-      window.location.replace(`/admin?msg=${encodeURIComponent(cm.passkeyAdded)}`);
-    } catch (err) {
-      setAuthStatus(err instanceof Error ? err.message : String(err), true);
-      setButtonLoading(addPasskeyBtn, false);
+    });
+  }
+
+  // Theme color presets + custom picker with live preview
+  const themeColorInput = document.getElementById("input-theme-color") as HTMLInputElement | null;
+  const customHexLabel = document.getElementById("custom-theme-hex");
+  const presetButtons = Array.from(
+    document.querySelectorAll<HTMLButtonElement>("[data-theme-preset]"),
+  );
+
+  if (themeColorInput && themeColorInput.dataset.bound !== "1") {
+    themeColorInput.dataset.bound = "1";
+    const applyPreview = (hex: string) => {
+      const normalized = hex.toLowerCase();
+      if (!/^#[0-9a-f]{6}$/.test(normalized)) return;
+      document.documentElement.style.setProperty("--solilu-brand", normalized);
+      if (customHexLabel) customHexLabel.textContent = normalized;
+      for (const btn of presetButtons) {
+        const isMatch = btn.dataset.themePreset?.toLowerCase() === normalized;
+        btn.classList.toggle("ring-2", isMatch);
+        btn.classList.toggle("ring-stone-700", isMatch);
+        btn.classList.toggle("ring-offset-2", isMatch);
+      }
+    };
+
+    themeColorInput.addEventListener("input", () => {
+      applyPreview(themeColorInput.value);
+    });
+
+    for (const btn of presetButtons) {
+      btn.addEventListener("click", () => {
+        const hex = btn.dataset.themePreset;
+        if (!hex) return;
+        themeColorInput.value = hex;
+        applyPreview(hex);
+      });
     }
+  }
+
+  // Color mode (system / light / dark) live preview in Site Settings
+  const colorModeSelect = document.getElementById("input-color-mode") as HTMLSelectElement | null;
+  if (colorModeSelect && colorModeSelect.dataset.bound !== "1") {
+    colorModeSelect.dataset.bound = "1";
+    colorModeSelect.addEventListener("change", () => {
+      const val = colorModeSelect.value;
+      if (val === "dark" || val === "light" || val === "system") {
+        document.documentElement.dataset.theme = val;
+      }
+    });
+  }
+
+  // Instant local image preview for profile avatar / header file inputs
+  document.querySelectorAll<HTMLInputElement>("input[type='file'][data-preview-img]").forEach((input) => {
+    if (input.dataset.bound === "1") return;
+    input.dataset.bound = "1";
+    input.addEventListener("change", () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      const targetId = input.dataset.previewImg;
+      const hideId = input.dataset.previewHide;
+      const imgEl = targetId ? (document.getElementById(targetId) as HTMLImageElement | null) : null;
+      if (!imgEl) return;
+      const prevUrl = imgEl.dataset.blobUrl;
+      if (prevUrl) URL.revokeObjectURL(prevUrl);
+      const url = URL.createObjectURL(file);
+      imgEl.dataset.blobUrl = url;
+      imgEl.src = url;
+      imgEl.classList.remove("hidden");
+      if (hideId) {
+        document.getElementById(hideId)?.classList.add("hidden");
+      }
+    });
   });
 }
+
+bindAdminSettingsControls();
+window.addEventListener("solilu:admin-dom-updated", bindAdminSettingsControls);
 
 // 4. Offline Draft Storage (IndexedDB) + Online/Offline Awareness for PWA Composer
 const DRAFT_DB_NAME = "solilu-drafts";
@@ -589,6 +667,177 @@ function xhrUploadWithProgress(
   });
 }
 
+function formatMediaBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+// Shared ALT text modal editor (#solilu-alt-modal) used by both /admin/compose and floating modal
+let activeAltSaveCallback: ((nextAlt: string) => void) | null = null;
+let altModalBound = false;
+
+function openAltEditorModal(options: {
+  kind: "image" | "video";
+  srcUrl: string;
+  posterUrl?: string | null;
+  alt: string;
+  meta?: string;
+  onSave: (nextAlt: string) => void;
+}): void {
+  const dlg = document.getElementById("solilu-alt-modal") as HTMLDialogElement | null;
+  const previewWrap = document.getElementById("solilu-alt-preview-wrap");
+  const input = document.getElementById("solilu-alt-input") as HTMLTextAreaElement | null;
+  const metaEl = document.getElementById("solilu-alt-meta");
+  const countEl = document.getElementById("solilu-alt-count");
+  const saveBtn = document.getElementById("solilu-alt-save") as HTMLButtonElement | null;
+
+  if (!dlg || !previewWrap || !input || !saveBtn) return;
+
+  const updateCount = () => {
+    if (countEl) countEl.textContent = `${input.value.length} / 1000`;
+  };
+
+  if (!altModalBound) {
+    altModalBound = true;
+    input.addEventListener("input", updateCount);
+    input.addEventListener("keydown", (event) => {
+      if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+        event.preventDefault();
+        saveBtn.click();
+      }
+    });
+    saveBtn.addEventListener("click", () => {
+      const cb = activeAltSaveCallback;
+      activeAltSaveCallback = null;
+      const val = input.value.slice(0, 1000);
+      dlg.close();
+      cb?.(val);
+    });
+    dlg.addEventListener("close", () => {
+      activeAltSaveCallback = null;
+      previewWrap.innerHTML = "";
+    });
+  }
+
+  activeAltSaveCallback = options.onSave;
+  previewWrap.innerHTML = "";
+  if (options.kind === "video") {
+    const vid = document.createElement("video");
+    vid.src = options.posterUrl ? options.srcUrl : `${options.srcUrl}#t=0.001`;
+    if (options.posterUrl) vid.poster = options.posterUrl;
+    vid.muted = true;
+    vid.playsInline = true;
+    vid.preload = "metadata";
+    vid.className = "max-h-40 w-full bg-stone-950 object-contain";
+    previewWrap.append(vid);
+  } else {
+    const img = document.createElement("img");
+    img.src = options.srcUrl;
+    img.alt = options.alt;
+    img.className = "max-h-44 w-full object-contain bg-stone-100";
+    previewWrap.append(img);
+  }
+
+  input.value = options.alt;
+  if (metaEl) metaEl.textContent = options.meta ?? "";
+  updateCount();
+
+  if (!dlg.open) {
+    dlg.showModal();
+  }
+  window.setTimeout(() => {
+    input.focus({ preventScroll: true });
+    const end = input.value.length;
+    try {
+      input.setSelectionRange(end, end);
+    } catch {
+      // ignore
+    }
+  }, 40);
+}
+
+function createCompactMediaTile(options: {
+  kind: "image" | "video";
+  srcUrl: string;
+  posterUrl?: string | null;
+  alt: string;
+  meta?: string;
+  durationSec?: number | null;
+  disabled: () => boolean;
+  onRemove: () => void;
+  onAltChange: (nextAlt: string) => void;
+}): HTMLDivElement {
+  const tile = document.createElement("div");
+  tile.className =
+    "relative overflow-hidden rounded-xl border border-green-200/80 bg-stone-100 shadow-xs";
+
+  if (options.kind === "video") {
+    const vid = document.createElement("video");
+    vid.src = options.posterUrl ? options.srcUrl : `${options.srcUrl}#t=0.001`;
+    if (options.posterUrl) vid.poster = options.posterUrl;
+    vid.muted = true;
+    vid.playsInline = true;
+    vid.preload = "metadata";
+    vid.className = "h-20 w-full bg-stone-950 object-contain";
+    tile.append(vid);
+
+    const badge = document.createElement("span");
+    badge.className =
+      "pointer-events-none absolute left-1 top-1 z-10 rounded bg-stone-950/75 px-1.5 py-0.5 font-mono text-[9.5px] font-semibold leading-none text-white";
+    badge.textContent =
+      options.durationSec && options.durationSec > 0
+        ? `▶ ${formatDuration(options.durationSec)}`
+        : "▶ VIDEO";
+    tile.append(badge);
+  } else {
+    const img = document.createElement("img");
+    img.src = options.srcUrl;
+    img.alt = options.alt;
+    img.loading = "lazy";
+    img.className = "h-20 w-full object-cover";
+    tile.append(img);
+  }
+
+  // Bottom-left ALT modal button
+  const hasAlt = options.alt.trim().length > 0;
+  const altBtn = document.createElement("button");
+  altBtn.type = "button";
+  altBtn.setAttribute("aria-label", cm.editAlt);
+  altBtn.title = hasAlt ? `${cm.editAlt}: ${options.alt}` : cm.editAlt;
+  altBtn.textContent = hasAlt ? "✓ ALT" : "ALT";
+  altBtn.className = hasAlt
+    ? "absolute bottom-1 left-1 z-10 cursor-pointer rounded-md bg-green-600/90 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white shadow-xs transition hover:bg-green-700"
+    : "absolute bottom-1 left-1 z-10 cursor-pointer rounded-md bg-stone-950/65 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white/90 shadow-xs transition hover:bg-stone-900/85";
+  altBtn.addEventListener("click", () => {
+    if (options.disabled()) return;
+    openAltEditorModal({
+      kind: options.kind,
+      srcUrl: options.srcUrl,
+      posterUrl: options.posterUrl,
+      alt: options.alt,
+      meta: options.meta,
+      onSave: options.onAltChange,
+    });
+  });
+
+  // Top-right remove button
+  const rmBtn = document.createElement("button");
+  rmBtn.type = "button";
+  rmBtn.setAttribute("aria-label", cm.removeImage);
+  rmBtn.title = cm.removeImage;
+  rmBtn.textContent = "×";
+  rmBtn.className =
+    "absolute right-1 top-1 z-10 inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-full bg-stone-900/75 text-xs font-bold leading-none text-white transition hover:bg-[#dc2626]";
+  rmBtn.addEventListener("click", () => {
+    if (options.disabled()) return;
+    options.onRemove();
+  });
+
+  tile.append(altBtn, rmBtn);
+  return tile;
+}
+
 if (imageInput && addImagesBtn && previewList) {
   const selectedItems: SelectedMediaItem[] = [];
 
@@ -599,12 +848,20 @@ if (imageInput && addImagesBtn && previewList) {
       dt.items.add(item.file);
     }
     imageInput.files = dt.files;
-  };
 
-  const formatBytes = (bytes: number): string => {
-    if (bytes < 1024) return `${bytes} B`;
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    // Keep hidden image_alts inputs in sync with currently selected image files
+    if (composerForm) {
+      composerForm.querySelectorAll('input[data-image-alt-field="1"]').forEach((el) => el.remove());
+      for (const item of selectedItems) {
+        if (item.kind !== "image") continue;
+        const hidden = document.createElement("input");
+        hidden.type = "hidden";
+        hidden.name = "image_alts";
+        hidden.value = item.alt;
+        hidden.dataset.imageAltField = "1";
+        composerForm.append(hidden);
+      }
+    }
   };
 
   const showWarning = (text: string, isError = false) => {
@@ -651,81 +908,29 @@ if (imageInput && addImagesBtn && previewList) {
     previewList.classList.add("grid");
 
     selectedItems.forEach((item, index) => {
-      const card = document.createElement("div");
-      card.className =
-        "overflow-hidden rounded-xl border border-green-200 bg-white shadow-xs flex flex-col";
-
-      const mediaWrap = document.createElement("div");
-      mediaWrap.className = "relative bg-stone-100";
-
-      let previewEl: HTMLElement;
-      let videoBadge: HTMLSpanElement | null = null;
-      if (item.kind === "video") {
-        const videoEl = document.createElement("video");
-        videoEl.src = item.posterUrl ? item.objectUrl : `${item.objectUrl}#t=0.001`;
-        if (item.posterUrl) videoEl.poster = item.posterUrl;
-        videoEl.muted = true;
-        videoEl.playsInline = true;
-        videoEl.preload = "metadata";
-        videoEl.className = "h-32 w-full bg-stone-950 object-contain";
-        previewEl = videoEl;
-
-        videoBadge = document.createElement("span");
-        videoBadge.className =
-          "pointer-events-none absolute left-1.5 top-1.5 z-10 inline-flex items-center gap-1 rounded bg-stone-950/75 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-white";
-        videoBadge.textContent =
-          item.durationSec && item.durationSec > 0
-            ? `▶ ${formatDuration(item.durationSec)}`
-            : "▶ VIDEO";
-      } else {
-        const img = document.createElement("img");
-        img.src = item.objectUrl;
-        img.alt = item.alt || item.file.name;
-        img.className = "h-32 w-full object-cover";
-        previewEl = img;
-      }
-
-      const removeBtn = document.createElement("button");
-      removeBtn.type = "button";
-      removeBtn.setAttribute("aria-label", cm.removeImage);
-      removeBtn.title = cm.removeImage;
-      removeBtn.textContent = "×";
-      removeBtn.className =
-        "absolute right-1.5 top-1.5 z-10 inline-flex h-6 w-6 items-center justify-center rounded-full bg-stone-900/75 text-xs font-bold text-white hover:bg-[#dc2626]";
-      removeBtn.addEventListener("click", () => {
-        if (isUploadingVideos) return;
-        URL.revokeObjectURL(item.objectUrl);
-        if (item.posterUrl) URL.revokeObjectURL(item.posterUrl);
-        selectedItems.splice(index, 1);
-        syncFileInput();
-        hideWarning();
-        renderPreviews();
+      const tile = createCompactMediaTile({
+        kind: item.kind,
+        srcUrl: item.objectUrl,
+        posterUrl: item.posterUrl,
+        alt: item.alt,
+        meta: formatMediaBytes(item.file.size),
+        durationSec: item.durationSec,
+        disabled: () => isUploadingVideos,
+        onRemove: () => {
+          URL.revokeObjectURL(item.objectUrl);
+          if (item.posterUrl) URL.revokeObjectURL(item.posterUrl);
+          selectedItems.splice(index, 1);
+          syncFileInput();
+          hideWarning();
+          renderPreviews();
+        },
+        onAltChange: (nextAlt) => {
+          item.alt = nextAlt;
+          syncFileInput();
+          renderPreviews();
+        },
       });
-
-      const altWrap = document.createElement("div");
-      altWrap.className = "p-2";
-      const altInput = document.createElement("input");
-      altInput.type = "text";
-      altInput.name = item.kind === "image" ? "image_alts" : "";
-      altInput.dataset.mediaAltKind = item.kind;
-      altInput.maxLength = 1000;
-      altInput.value = item.alt;
-      altInput.placeholder = `ALT (${formatBytes(item.file.size)})`;
-      altInput.className =
-        "w-full rounded-lg border border-green-200 px-2 py-1 text-xs focus:border-green-500 focus:outline-none";
-      altInput.addEventListener("input", () => {
-        item.alt = altInput.value;
-        if (previewEl instanceof HTMLImageElement) {
-          previewEl.alt = item.alt || item.file.name;
-        }
-      });
-      altWrap.append(altInput);
-
-      mediaWrap.append(previewEl);
-      if (videoBadge) mediaWrap.append(videoBadge);
-      mediaWrap.append(removeBtn);
-      card.append(mediaWrap, altWrap);
-      previewList.append(card);
+      previewList.append(tile);
     });
   };
 
@@ -1052,60 +1257,11 @@ if (imageInput && addImagesBtn && previewList) {
   }
 }
 
-// 6. Theme color presets + custom picker with live preview
-const themeColorInput = document.getElementById("input-theme-color") as HTMLInputElement | null;
-const customHexLabel = document.getElementById("custom-theme-hex");
-const presetButtons = Array.from(
-  document.querySelectorAll<HTMLButtonElement>("[data-theme-preset]"),
-);
-
-if (themeColorInput) {
-  const applyPreview = (hex: string) => {
-    const normalized = hex.toLowerCase();
-    if (!/^#[0-9a-f]{6}$/.test(normalized)) return;
-    document.documentElement.style.setProperty("--solilu-brand", normalized);
-    if (customHexLabel) customHexLabel.textContent = normalized;
-    for (const btn of presetButtons) {
-      const isMatch = btn.dataset.themePreset?.toLowerCase() === normalized;
-      btn.classList.toggle("ring-2", isMatch);
-      btn.classList.toggle("ring-stone-700", isMatch);
-      btn.classList.toggle("ring-offset-2", isMatch);
-    }
-  };
-
-  themeColorInput.addEventListener("input", () => {
-    applyPreview(themeColorInput.value);
-  });
-
-  for (const btn of presetButtons) {
-    btn.addEventListener("click", () => {
-      const hex = btn.dataset.themePreset;
-      if (!hex) return;
-      themeColorInput.value = hex;
-      applyPreview(hex);
-    });
-  }
-}
-
-// 7. Color mode (system / light / dark) live preview in Site Settings
-const colorModeSelect = document.getElementById("input-color-mode") as HTMLSelectElement | null;
-if (colorModeSelect) {
-  colorModeSelect.addEventListener("change", () => {
-    const val = colorModeSelect.value;
-    if (val === "dark" || val === "light" || val === "system") {
-      document.documentElement.dataset.theme = val;
-    }
-  });
-}
-
-// 8. Formatting snippet dropdown (inserts at cursor / wraps selection) & live preview toggle
-const formatSelect = document.getElementById("composer-format-select") as HTMLSelectElement | null;
-const previewToggleBtn = document.getElementById("btn-toggle-preview") as HTMLButtonElement | null;
-const previewPanel = document.getElementById("composer-preview-panel");
-const previewBody = document.getElementById("composer-preview-body");
-const editorTextarea = document.getElementById("composer-content") as HTMLTextAreaElement | null;
-
-if (editorTextarea && formatSelect) {
+// 6. Reusable formatting snippet dropdown & striped live preview helpers
+function bindFormatDropdown(
+  editorTextarea: HTMLTextAreaElement,
+  formatSelect: HTMLSelectElement,
+): void {
   const replaceSelection = (
     inserted: string,
     selectOffsetStart: number,
@@ -1198,7 +1354,14 @@ if (editorTextarea && formatSelect) {
       case "hr": {
         const before = editorTextarea.value.slice(0, start);
         const after = editorTextarea.value.slice(end);
-        const lead = before.length === 0 ? "" : before.endsWith("\n\n") ? "" : before.endsWith("\n") ? "\n" : "\n\n";
+        const lead =
+          before.length === 0
+            ? ""
+            : before.endsWith("\n\n")
+              ? ""
+              : before.endsWith("\n")
+                ? "\n"
+                : "\n\n";
         const trail = after.startsWith("\n\n") ? "" : after.startsWith("\n") ? "\n" : "\n\n";
         const text = `${lead}---${trail}`;
         replaceSelection(text, text.length, text.length);
@@ -1210,14 +1373,20 @@ if (editorTextarea && formatSelect) {
   });
 }
 
-if (editorTextarea && previewToggleBtn && previewPanel && previewBody) {
+function bindLivePreview(
+  editorTextarea: HTMLTextAreaElement,
+  previewToggleBtn: HTMLButtonElement,
+  previewPanel: HTMLElement,
+  previewBody: HTMLElement,
+  options: { compactToggleStyle?: boolean } = {},
+): { refresh: () => void; syncPref: () => void } {
   const PREVIEW_PREF_KEY = "solilu_composer_preview_open";
   let previewOpen = false;
   let previewTimer: number | undefined;
   let previewController: AbortController | null = null;
 
   const formEl = editorTextarea.closest("form");
-  const csrfToken =
+  const getCsrfToken = () =>
     formEl?.querySelector<HTMLInputElement>('input[name="csrf_token"]')?.value ?? "";
 
   const setPlaceholder = (message: string) => {
@@ -1248,7 +1417,7 @@ if (editorTextarea && previewToggleBtn && previewPanel && previewBody) {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "X-CSRF-Token": csrfToken,
+          "X-CSRF-Token": getCsrfToken(),
         },
         body: JSON.stringify({ contentMarkdown: raw }),
         signal: previewController.signal,
@@ -1278,12 +1447,18 @@ if (editorTextarea && previewToggleBtn && previewPanel && previewBody) {
   const applyPreviewState = (open: boolean, persistPref: boolean) => {
     previewOpen = open;
     previewToggleBtn.setAttribute("aria-pressed", previewOpen ? "true" : "false");
-    previewToggleBtn.classList.toggle("bg-white", !previewOpen);
-    previewToggleBtn.classList.toggle("border-green-200", !previewOpen);
-    previewToggleBtn.classList.toggle("text-stone-600", !previewOpen);
-    previewToggleBtn.classList.toggle("border-green-400", previewOpen);
-    previewToggleBtn.classList.toggle("bg-green-50", previewOpen);
-    previewToggleBtn.classList.toggle("text-green-900", previewOpen);
+    if (options.compactToggleStyle) {
+      previewToggleBtn.classList.toggle("bg-green-100/80", previewOpen);
+      previewToggleBtn.classList.toggle("text-green-800", previewOpen);
+      previewToggleBtn.classList.toggle("text-stone-600", !previewOpen);
+    } else {
+      previewToggleBtn.classList.toggle("bg-white", !previewOpen);
+      previewToggleBtn.classList.toggle("border-green-200", !previewOpen);
+      previewToggleBtn.classList.toggle("text-stone-600", !previewOpen);
+      previewToggleBtn.classList.toggle("border-green-400", previewOpen);
+      previewToggleBtn.classList.toggle("bg-green-50", previewOpen);
+      previewToggleBtn.classList.toggle("text-green-900", previewOpen);
+    }
     previewPanel.classList.toggle("hidden", !previewOpen);
 
     if (persistPref) {
@@ -1307,11 +1482,842 @@ if (editorTextarea && previewToggleBtn && previewPanel && previewBody) {
 
   editorTextarea.addEventListener("input", schedulePreview);
 
-  try {
-    if (localStorage.getItem(PREVIEW_PREF_KEY) === "1") {
-      applyPreviewState(true, false);
+  const syncPref = () => {
+    try {
+      applyPreviewState(localStorage.getItem(PREVIEW_PREF_KEY) === "1", false);
+    } catch {
+      // ignore storage errors
     }
-  } catch {
-    // ignore storage errors
-  }
+  };
+
+  syncPref();
+  return { refresh: () => void refreshPreview(), syncPref };
 }
+
+// Bind dedicated page (/admin/compose & /admin/posts/:id/edit) format + preview
+const formatSelect = document.getElementById("composer-format-select") as HTMLSelectElement | null;
+const previewToggleBtn = document.getElementById("btn-toggle-preview") as HTMLButtonElement | null;
+const previewPanel = document.getElementById("composer-preview-panel");
+const previewBody = document.getElementById("composer-preview-body");
+const editorTextarea = document.getElementById("composer-content") as HTMLTextAreaElement | null;
+
+if (editorTextarea && formatSelect) {
+  bindFormatDropdown(editorTextarea, formatSelect);
+}
+if (editorTextarea && previewToggleBtn && previewPanel && previewBody) {
+  bindLivePreview(editorTextarea, previewToggleBtn, previewPanel, previewBody);
+}
+
+// 7. Unified Floating Composer Modal (Create / Reply / Edit in one shared dialog)
+interface FloatingReplyTarget {
+  id: string;
+  preview: string;
+  visibility: string;
+}
+
+interface SoliluAdminModalsWindow extends Window {
+  __soliluAdminModals?: {
+    openComposeModal: (replyTarget?: FloatingReplyTarget | null) => void;
+    openEditModal: (postId: string) => void;
+  };
+}
+
+type ModalMediaItem =
+  | {
+      source: "new";
+      kind: "image" | "video";
+      mimeType: string;
+      file: File;
+      objectUrl: string;
+      alt: string;
+      posterBlob?: Blob | null;
+      posterUrl?: string | null;
+      durationSec?: number | null;
+    }
+  | {
+      source: "existing";
+      id: string;
+      kind: "image" | "video";
+      publicUrl: string;
+      posterUrl: string | null;
+      alt: string;
+    };
+
+function initUnifiedFloatingComposer(): {
+  openComposeModal: (replyTarget?: FloatingReplyTarget | null) => void;
+  openEditModal: (postId: string) => void;
+} {
+  const dialog = document.getElementById("solilu-compose-modal") as HTMLDialogElement | null;
+  const form = document.getElementById("modal-composer-form") as HTMLFormElement | null;
+  if (!dialog || !form) {
+    return {
+      openComposeModal: (replyTarget) => {
+        const url = replyTarget
+          ? `/admin/compose?replyTo=${encodeURIComponent(replyTarget.id)}`
+          : "/admin/compose";
+        window.location.assign(url);
+      },
+      openEditModal: (postId) => {
+        window.location.assign(`/admin/posts/${encodeURIComponent(postId)}/edit`);
+      },
+    };
+  }
+
+  const contentTa = form.querySelector<HTMLTextAreaElement>("[data-composer-content]");
+  const cwInput = form.querySelector<HTMLInputElement>("[data-composer-cw]");
+  const cwWrap = form.querySelector<HTMLElement>("[data-modal-cw-wrap]");
+  const cwToggleBtn = form.querySelector<HTMLButtonElement>("[data-modal-cw-toggle]");
+  const visInput = form.querySelector<HTMLInputElement>("[data-modal-vis-input]");
+  const visToggleBtn = form.querySelector<HTMLButtonElement>("[data-modal-vis-toggle]");
+  const visLabelEl = form.querySelector<HTMLElement>("[data-modal-vis-label]");
+  const replyInput = form.querySelector<HTMLInputElement>("[data-modal-reply-input]");
+  const replyBanner = form.querySelector<HTMLElement>("[data-modal-reply-banner]");
+  const replyTextEl = form.querySelector<HTMLElement>("[data-modal-reply-text]");
+  const replyClearBtn = form.querySelector<HTMLButtonElement>("[data-modal-reply-clear]");
+  const editAttFlag = form.querySelector<HTMLInputElement>("[data-edit-attachments-flag]");
+  const submitBtn = form.querySelector<HTMLButtonElement>("[data-composer-submit]");
+  const charCountEl = form.querySelector<HTMLElement>("[data-char-count]");
+  const lengthWarnEl = form.querySelector<HTMLElement>("[data-composer-length-warning]");
+  const draftStatusEl = form.querySelector<HTMLElement>("[data-draft-status]");
+  const offlineBannerEl = form.querySelector<HTMLElement>("[data-offline-banner]");
+  const fmtSelect = form.querySelector<HTMLSelectElement>("[data-composer-format-select]");
+  const prevBtn = form.querySelector<HTMLButtonElement>("[data-composer-preview-toggle]");
+  const prevPanel = form.querySelector<HTMLElement>("[data-composer-preview-panel]");
+  const prevBody = form.querySelector<HTMLElement>("[data-composer-preview-body]");
+  const fileInput = form.querySelector<HTMLInputElement>("[data-composer-files]");
+  const addMediaBtn = form.querySelector<HTMLButtonElement>("[data-btn-add-media]");
+  const mediaCountEl = form.querySelector<HTMLElement>("[data-media-count]");
+  const mediaWarnEl = form.querySelector<HTMLElement>("[data-media-warning]");
+  const mediaListEl = form.querySelector<HTMLElement>("[data-media-preview-list]");
+  const progBox = form.querySelector<HTMLElement>("[data-video-progress]");
+  const progStatus = form.querySelector<HTMLElement>("[data-video-status]");
+  const progBar = form.querySelector<HTMLDivElement>("[data-video-bar]");
+  const sensitiveCheck = form.querySelector<HTMLInputElement>('input[name="is_sensitive"]');
+
+  const defaultVis = form.dataset.defaultVisibility === "followers" ? "followers" : "public";
+  const publishLabel = submitBtn?.dataset.labelPublish || submitBtn?.textContent?.trim() || "Post";
+  const updateLabel = submitBtn?.dataset.labelUpdate || "Update";
+  const maxLen = Number(contentTa?.dataset.maxLength) || 30_000;
+  const counterThreshold = Math.max(0, maxLen - 2_000);
+
+  const mediaItems: ModalMediaItem[] = [];
+  let mode: "create" | "edit" = "create";
+  let editingPostId: string | null = null;
+  let editLoadSeq = 0;
+  let isSubmitting = false;
+  let draftTimer: number | undefined;
+  let currentDraftKey = "current";
+
+  if (contentTa && fmtSelect) {
+    bindFormatDropdown(contentTa, fmtSelect);
+  }
+  const previewCtrl =
+    contentTa && prevBtn && prevPanel && prevBody
+      ? bindLivePreview(contentTa, prevBtn, prevPanel, prevBody, { compactToggleStyle: true })
+      : null;
+
+  const setVis = (v: "public" | "followers") => {
+    if (visInput) visInput.value = v;
+    if (visLabelEl) {
+      visLabelEl.textContent =
+        v === "followers" ? `🔒 ${cm.visibilityFollowersLabel}` : `🌐 ${cm.visibilityPublicLabel}`;
+    }
+  };
+
+  const setVisReadOnly = (readOnly: boolean) => {
+    if (!visToggleBtn) return;
+    visToggleBtn.disabled = readOnly;
+    visToggleBtn.classList.toggle("cursor-not-allowed", readOnly);
+    visToggleBtn.classList.toggle("opacity-75", readOnly);
+    visToggleBtn.classList.toggle("bg-stone-100", readOnly);
+    visToggleBtn.classList.toggle("text-stone-500", readOnly);
+    visToggleBtn.classList.toggle("cursor-pointer", !readOnly);
+    visToggleBtn.classList.toggle("bg-green-100/80", !readOnly);
+    visToggleBtn.classList.toggle("text-green-800", !readOnly);
+    visToggleBtn.classList.toggle("hover:bg-green-200/70", !readOnly);
+  };
+
+  const setCwOpen = (open: boolean) => {
+    if (cwWrap) cwWrap.classList.toggle("hidden", !open);
+    if (cwToggleBtn) {
+      cwToggleBtn.setAttribute("aria-pressed", open ? "true" : "false");
+      cwToggleBtn.classList.toggle("bg-green-100/90", open);
+      cwToggleBtn.classList.toggle("text-green-800", open);
+      cwToggleBtn.classList.toggle("bg-green-50", !open);
+      cwToggleBtn.classList.toggle("text-stone-600", !open);
+    }
+  };
+
+  const showMediaWarn = (msg: string, isError = false) => {
+    if (!mediaWarnEl) return;
+    mediaWarnEl.textContent = msg;
+    mediaWarnEl.className = isError
+      ? "px-3.5 pb-2 text-xs font-medium text-red-700"
+      : "px-3.5 pb-2 text-xs font-medium text-amber-800";
+    mediaWarnEl.classList.remove("hidden");
+  };
+
+  const hideMediaWarn = () => {
+    mediaWarnEl?.classList.add("hidden");
+  };
+
+  const setProg = (statusText: string | null, pct = 0) => {
+    if (!progBox || !progStatus || !progBar) return;
+    if (!statusText) {
+      progBox.classList.add("hidden");
+      progBar.style.width = "0%";
+      progStatus.textContent = "";
+      return;
+    }
+    progBox.classList.remove("hidden");
+    progStatus.textContent = statusText;
+    progBar.style.width = `${Math.min(100, Math.max(0, Math.round(pct)))}%`;
+  };
+
+  const syncFileInput = (imagesOnly = false) => {
+    if (!fileInput) return;
+    const dt = new DataTransfer();
+    for (const item of mediaItems) {
+      if (item.source !== "new") continue;
+      if (imagesOnly && item.kind !== "image") continue;
+      dt.items.add(item.file);
+    }
+    fileInput.files = dt.files;
+
+    // Keep hidden image_alts inputs in sync with currently selected new image files
+    form.querySelectorAll('input[data-image-alt-field="1"]').forEach((el) => el.remove());
+    for (const item of mediaItems) {
+      if (item.source !== "new" || item.kind !== "image") continue;
+      const hidden = document.createElement("input");
+      hidden.type = "hidden";
+      hidden.name = "image_alts";
+      hidden.value = item.alt;
+      hidden.dataset.imageAltField = "1";
+      form.append(hidden);
+    }
+  };
+
+  const syncSubmitState = () => {
+    if (!submitBtn || !contentTa) return;
+    const len = contentTa.value.length;
+    const isOver = len > maxLen;
+    const hasContent = contentTa.value.trim().length > 0 || mediaItems.length > 0;
+    const offline = !navigator.onLine;
+
+    if (charCountEl) {
+      charCountEl.textContent = String(len);
+      charCountEl.classList.toggle("text-red-600", isOver);
+      charCountEl.classList.toggle("text-stone-400", !isOver);
+    }
+    if (lengthWarnEl) {
+      if (isOver) {
+        lengthWarnEl.textContent = cm.postLengthExceeded(len, maxLen, len - maxLen);
+        lengthWarnEl.classList.remove("hidden", "text-stone-400");
+        lengthWarnEl.classList.add("text-red-600");
+      } else if (len >= counterThreshold) {
+        lengthWarnEl.textContent = cm.postLengthCounter(len, maxLen);
+        lengthWarnEl.classList.remove("hidden", "text-red-600");
+        lengthWarnEl.classList.add("text-stone-400");
+      } else {
+        lengthWarnEl.textContent = "";
+        lengthWarnEl.classList.add("hidden");
+      }
+    }
+    if (offlineBannerEl) {
+      if (offline) {
+        offlineBannerEl.textContent = cm.offlineBanner;
+        offlineBannerEl.classList.remove("hidden");
+      } else {
+        offlineBannerEl.classList.add("hidden");
+      }
+    }
+    submitBtn.disabled = offline || isOver || isSubmitting || contentTa.disabled || !hasContent;
+  };
+
+  const clearMediaItems = () => {
+    for (const item of mediaItems.splice(0)) {
+      if (item.source === "new") {
+        URL.revokeObjectURL(item.objectUrl);
+        if (item.posterUrl) URL.revokeObjectURL(item.posterUrl);
+      }
+    }
+    syncFileInput();
+  };
+
+  const renderMediaPreviews = () => {
+    if (mediaCountEl) mediaCountEl.textContent = `${mediaItems.length}/${MAX_MEDIA}`;
+    if (addMediaBtn) {
+      addMediaBtn.disabled = mediaItems.length >= MAX_MEDIA || isSubmitting;
+      addMediaBtn.classList.toggle("opacity-50", addMediaBtn.disabled);
+      addMediaBtn.classList.toggle("text-green-700", mediaItems.length > 0);
+    }
+    if (!mediaListEl) return;
+    mediaListEl.innerHTML = "";
+    if (mediaItems.length === 0) {
+      mediaListEl.classList.add("hidden");
+      mediaListEl.classList.remove("grid");
+      syncSubmitState();
+      return;
+    }
+
+    mediaListEl.classList.remove("hidden");
+    mediaListEl.classList.add("grid");
+
+    mediaItems.forEach((item, index) => {
+      const tile = createCompactMediaTile({
+        kind: item.kind,
+        srcUrl: item.source === "new" ? item.objectUrl : item.publicUrl,
+        posterUrl: item.posterUrl ?? null,
+        alt: item.alt,
+        meta: item.source === "new" ? formatMediaBytes(item.file.size) : "",
+        durationSec: item.source === "new" ? item.durationSec : null,
+        disabled: () => isSubmitting,
+        onRemove: () => {
+          if (item.source === "new") {
+            URL.revokeObjectURL(item.objectUrl);
+            if (item.posterUrl) URL.revokeObjectURL(item.posterUrl);
+          }
+          mediaItems.splice(index, 1);
+          syncFileInput();
+          hideMediaWarn();
+          renderMediaPreviews();
+        },
+        onAltChange: (nextAlt) => {
+          item.alt = nextAlt;
+          syncFileInput();
+          renderMediaPreviews();
+        },
+      });
+      mediaListEl.append(tile);
+    });
+    syncSubmitState();
+  };
+
+  const resetFormState = () => {
+    clearMediaItems();
+    renderMediaPreviews();
+    if (contentTa) {
+      contentTa.disabled = false;
+      contentTa.readOnly = false;
+      contentTa.value = "";
+    }
+    if (cwInput) {
+      cwInput.readOnly = false;
+      cwInput.value = "";
+    }
+    setCwOpen(false);
+    if (sensitiveCheck) sensitiveCheck.checked = false;
+    if (draftStatusEl) draftStatusEl.textContent = "";
+    hideMediaWarn();
+    setProg(null);
+    form
+      .querySelectorAll('input[data-uploaded-video-field="1"], input[data-keep-att-field="1"]')
+      .forEach((el) => el.remove());
+    syncSubmitState();
+  };
+
+  visToggleBtn?.addEventListener("click", () => {
+    if (mode === "edit") return;
+    const next = visInput?.value === "followers" ? "public" : "followers";
+    setVis(next);
+  });
+
+  cwToggleBtn?.addEventListener("click", () => {
+    const willOpen = cwWrap?.classList.contains("hidden") ?? true;
+    setCwOpen(willOpen);
+    if (willOpen) {
+      cwInput?.focus();
+    } else if (cwInput) {
+      cwInput.value = "";
+    }
+  });
+
+  replyClearBtn?.addEventListener("click", () => {
+    if (replyInput) replyInput.value = "";
+    replyBanner?.classList.add("hidden");
+    replyBanner?.classList.remove("flex");
+    currentDraftKey = "current";
+    setVis(defaultVis);
+  });
+
+  window.addEventListener("online", syncSubmitState);
+  window.addEventListener("offline", syncSubmitState);
+
+  const scheduleDraftSave = () => {
+    if (mode !== "create" || isSubmitting || !contentTa || !cwInput) return;
+    if (draftTimer !== undefined) window.clearTimeout(draftTimer);
+    draftTimer = window.setTimeout(async () => {
+      draftTimer = undefined;
+      if (mode !== "create" || isSubmitting) return;
+      await saveDraft(currentDraftKey, {
+        content: contentTa.value,
+        cw: cwInput.value,
+        updatedAt: Date.now(),
+      });
+      if (draftStatusEl && !isSubmitting) {
+        draftStatusEl.textContent = contentTa.value || cwInput.value ? cm.draftSaved : "";
+      }
+    }, 350);
+  };
+
+  contentTa?.addEventListener("input", () => {
+    syncSubmitState();
+    scheduleDraftSave();
+  });
+  cwInput?.addEventListener("input", scheduleDraftSave);
+
+  addMediaBtn?.addEventListener("click", () => {
+    if (!fileInput || mediaItems.length >= MAX_MEDIA || isSubmitting) return;
+    const prevNewCount = mediaItems.filter((it) => it.source === "new").length;
+    fileInput.value = "";
+    fileInput.click();
+    window.addEventListener(
+      "focus",
+      () => {
+        window.setTimeout(() => {
+          if (fileInput.files?.length === 0 && prevNewCount > 0) {
+            syncFileInput();
+          }
+        }, 300);
+      },
+      { once: true },
+    );
+  });
+
+  fileInput?.addEventListener("change", () => {
+    const picked = Array.from(fileInput.files ?? []);
+    if (picked.length === 0) {
+      syncFileInput();
+      return;
+    }
+    let overflowed = false;
+    let skipped = false;
+    const newVideos: Array<Extract<ModalMediaItem, { source: "new" }>> = [];
+
+    for (const file of picked) {
+      if (mediaItems.length >= MAX_MEDIA) {
+        overflowed = true;
+        break;
+      }
+      const resolved = resolveMediaKind(file);
+      if (!resolved) {
+        skipped = true;
+        continue;
+      }
+      const maxBytes = resolved.kind === "video" ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
+      if (file.size === 0 || file.size > maxBytes) {
+        skipped = true;
+        continue;
+      }
+      const item: Extract<ModalMediaItem, { source: "new" }> = {
+        source: "new",
+        kind: resolved.kind,
+        mimeType: resolved.mimeType,
+        file,
+        objectUrl: URL.createObjectURL(file),
+        alt: "",
+      };
+      mediaItems.push(item);
+      if (item.kind === "video") newVideos.push(item);
+    }
+
+    if (overflowed) {
+      showMediaWarn(cm.maxImagesWarning(MAX_MEDIA));
+    } else if (skipped) {
+      showMediaWarn(cm.unsupportedMediaWarning);
+    } else {
+      hideMediaWarn();
+    }
+    syncFileInput();
+    renderMediaPreviews();
+
+    for (const item of newVideos) {
+      void extractVideoPoster(item.objectUrl).then(({ posterBlob, durationSec }) => {
+        if (!mediaItems.includes(item)) return;
+        item.posterBlob = posterBlob;
+        item.durationSec = durationSec;
+        if (posterBlob) item.posterUrl = URL.createObjectURL(posterBlob);
+        renderMediaPreviews();
+      });
+    }
+  });
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (isSubmitting || !contentTa) return;
+    if (contentTa.value.length > maxLen) {
+      syncSubmitState();
+      contentTa.focus();
+      return;
+    }
+
+    const activeMode = mode;
+    const activeEditId = editingPostId;
+    if (activeMode === "edit" && !activeEditId) return;
+
+    isSubmitting = true;
+    if (draftTimer !== undefined) {
+      window.clearTimeout(draftTimer);
+      draftTimer = undefined;
+    }
+    hideMediaWarn();
+    contentTa.readOnly = true;
+    if (cwInput) cwInput.readOnly = true;
+    if (submitBtn) setButtonLoading(submitBtn, true, { disableButton: true });
+    if (addMediaBtn) addMediaBtn.disabled = true;
+
+    const csrfToken =
+      form.querySelector<HTMLInputElement>('input[name="csrf_token"]')?.value ?? "";
+    const videoItems = mediaItems.filter(
+      (it): it is Extract<ModalMediaItem, { source: "new" }> =>
+        it.source === "new" && it.kind === "video",
+    );
+    const existingItems = mediaItems.filter(
+      (it): it is Extract<ModalMediaItem, { source: "existing" }> => it.source === "existing",
+    );
+    const replyToId = activeMode === "create" ? replyInput?.value.trim() || null : null;
+
+    form
+      .querySelectorAll('input[data-uploaded-video-field="1"], input[data-keep-att-field="1"]')
+      .forEach((el) => el.remove());
+
+    try {
+      const uploadedTokens: Array<{ token: string; alt: string }> = [];
+      for (let i = 0; i < videoItems.length; i++) {
+        const item = videoItems[i]!;
+        const basePct = (i / videoItems.length) * 100;
+        const spanPct = 100 / videoItems.length;
+
+        setProg(cm.preparingVideo, basePct + spanPct * 0.05);
+        const sanitizedBlob = await sanitizeVideoInBrowser(
+          item.file,
+          item.mimeType as "video/mp4" | "video/webm",
+        );
+
+        if (item.posterBlob === undefined) {
+          const extracted = await extractVideoPoster(item.objectUrl);
+          item.posterBlob = extracted.posterBlob;
+          item.durationSec = extracted.durationSec;
+        }
+
+        const initRes = await fetch("/admin/media/video/init", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-CSRF-Token": csrfToken,
+          },
+          body: JSON.stringify({
+            contentType: item.mimeType,
+            size: sanitizedBlob.size,
+          }),
+        });
+        if (!initRes.ok) {
+          const errJson = (await initRes.json().catch(() => ({}))) as { error?: string };
+          throw new Error(errJson.error || cm.videoUploadFailed);
+        }
+        const initData = (await initRes.json()) as
+          | { mode: "direct-gcs"; uploadUrl: string; uploadTicket: string }
+          | { mode: "server"; uploadUrl: string };
+
+        let token: string;
+        if (initData.mode === "direct-gcs") {
+          const putRes = await xhrUploadWithProgress(
+            "PUT",
+            initData.uploadUrl,
+            sanitizedBlob,
+            { "Content-Type": item.mimeType },
+            (ratio) => {
+              setProg(
+                cm.uploadingVideo(Math.round(ratio * 100)),
+                basePct + spanPct * (0.1 + ratio * 0.8),
+              );
+            },
+          );
+          if (putRes.status < 200 || putRes.status >= 300) {
+            throw new Error(cm.videoUploadFailed);
+          }
+          const compFd = new FormData();
+          compFd.append("csrf_token", csrfToken);
+          compFd.append("upload_ticket", initData.uploadTicket);
+          if (item.posterBlob) compFd.append("poster", item.posterBlob, "poster.jpg");
+          const compRes = await fetch("/admin/media/video/complete", {
+            method: "POST",
+            headers: { "X-CSRF-Token": csrfToken },
+            body: compFd,
+          });
+          if (!compRes.ok) {
+            const errJson = (await compRes.json().catch(() => ({}))) as { error?: string };
+            throw new Error(errJson.error || cm.videoUploadFailed);
+          }
+          token = ((await compRes.json()) as { token: string }).token;
+        } else {
+          const upFd = new FormData();
+          upFd.append("csrf_token", csrfToken);
+          const ext = item.mimeType === "video/webm" ? "webm" : "mp4";
+          upFd.append("video", sanitizedBlob, `video.${ext}`);
+          if (item.posterBlob) upFd.append("poster", item.posterBlob, "poster.jpg");
+          const upRes = await xhrUploadWithProgress(
+            "POST",
+            initData.uploadUrl,
+            upFd,
+            { "X-CSRF-Token": csrfToken },
+            (ratio) => {
+              setProg(
+                cm.uploadingVideo(Math.round(ratio * 100)),
+                basePct + spanPct * (0.1 + ratio * 0.85),
+              );
+            },
+          );
+          if (upRes.status < 200 || upRes.status >= 300) {
+            let msg = cm.videoUploadFailed;
+            try {
+              const parsed = JSON.parse(upRes.responseText) as { error?: string };
+              if (parsed.error) msg = parsed.error;
+            } catch {
+              // ignore
+            }
+            throw new Error(msg);
+          }
+          token = (JSON.parse(upRes.responseText) as { token: string }).token;
+        }
+        uploadedTokens.push({ token, alt: item.alt });
+      }
+
+      if (activeMode === "edit") {
+        for (const kept of existingItems) {
+          const idIn = document.createElement("input");
+          idIn.type = "hidden";
+          idIn.name = "keep_attachment_ids";
+          idIn.value = kept.id;
+          idIn.dataset.keepAttField = "1";
+          const altIn = document.createElement("input");
+          altIn.type = "hidden";
+          altIn.name = "keep_attachment_alts";
+          altIn.value = kept.alt;
+          altIn.dataset.keepAttField = "1";
+          form.append(idIn, altIn);
+        }
+      }
+
+      if (videoItems.length > 0) {
+        syncFileInput(true);
+        for (const u of uploadedTokens) {
+          const tIn = document.createElement("input");
+          tIn.type = "hidden";
+          tIn.name = "uploaded_media_tokens";
+          tIn.value = u.token;
+          tIn.dataset.uploadedVideoField = "1";
+          const aIn = document.createElement("input");
+          aIn.type = "hidden";
+          aIn.name = "uploaded_media_alts";
+          aIn.value = u.alt;
+          aIn.dataset.uploadedVideoField = "1";
+          form.append(tIn, aIn);
+        }
+        setProg(cm.publishingPost, 100);
+      }
+
+      const result = await submitFormAjax(form, submitBtn);
+      if (!result.ok) {
+        throw new Error(result.error);
+      }
+
+      if (activeMode === "create") {
+        const publishConfirmed = /(?:^|;\s*)solilu_clear_draft=/.test(document.cookie);
+        if (!publishConfirmed) {
+          const target = new URL(result.redirectUrl, window.location.origin);
+          const msg = target.searchParams.get("msg");
+          if (msg) throw new Error(msg);
+          window.location.replace(target.href);
+          return;
+        }
+        await clearDraft(currentDraftKey);
+        const secureAttr = window.location.protocol === "https:" ? "; Secure" : "";
+        document.cookie = `solilu_clear_draft=; Path=/; Max-Age=0; SameSite=Lax${secureAttr}`;
+      }
+
+      isSubmitting = false;
+      contentTa.readOnly = false;
+      if (cwInput) cwInput.readOnly = false;
+      if (submitBtn) setButtonLoading(submitBtn, false);
+      resetFormState();
+      dialog.close();
+
+      if (activeMode === "edit" && activeEditId) {
+        showToast(cm.toastPostUpdated);
+        window.dispatchEvent(
+          new CustomEvent("solilu:post-updated", { detail: { postId: activeEditId } }),
+        );
+      } else {
+        showToast(cm.toastPostPublished);
+        window.dispatchEvent(new CustomEvent("solilu:post-created", { detail: { replyToId } }));
+      }
+    } catch (err) {
+      isSubmitting = false;
+      contentTa.readOnly = false;
+      if (cwInput) cwInput.readOnly = false;
+      syncFileInput(false);
+      setProg(null);
+      showMediaWarn(err instanceof Error ? err.message : cm.videoUploadFailed, true);
+      if (submitBtn) setButtonLoading(submitBtn, false);
+      if (addMediaBtn) addMediaBtn.disabled = mediaItems.length >= MAX_MEDIA;
+      syncSubmitState();
+    }
+  });
+
+  const openComposeModal = (replyTarget?: FloatingReplyTarget | null) => {
+    const prevMode = mode;
+    mode = "create";
+    editingPostId = null;
+    editLoadSeq++;
+    form.action = "/admin/posts";
+    if (editAttFlag) editAttFlag.value = "0";
+    if (submitBtn) submitBtn.textContent = publishLabel;
+    setVisReadOnly(false);
+
+    const nextReplyId = replyTarget?.id ?? "";
+    const prevReplyId = replyInput?.value ?? "";
+    if (replyInput) replyInput.value = nextReplyId;
+    currentDraftKey = nextReplyId ? `reply:${nextReplyId}` : "current";
+
+    if (prevMode === "edit") {
+      resetFormState();
+    }
+
+    if (replyTarget) {
+      if (replyTextEl) {
+        replyTextEl.textContent = `${cm.replyBannerPrefix}${replyTarget.preview}`;
+      }
+      replyBanner?.classList.remove("hidden");
+      replyBanner?.classList.add("flex");
+      setVis(replyTarget.visibility === "followers" ? "followers" : defaultVis);
+    } else {
+      replyBanner?.classList.add("hidden");
+      replyBanner?.classList.remove("flex");
+      setVis(defaultVis);
+    }
+
+    if (nextReplyId !== prevReplyId && contentTa && cwInput) {
+      contentTa.value = "";
+      cwInput.value = "";
+      setCwOpen(false);
+    }
+
+    previewCtrl?.syncPref();
+    syncSubmitState();
+    if (!dialog.open) {
+      dialog.showModal();
+    }
+
+    if (contentTa && cwInput && !contentTa.value && !cwInput.value) {
+      void loadDraft(currentDraftKey).then((draft) => {
+        if (!dialog.open || mode !== "create") return;
+        if (draft && !contentTa.value && !cwInput.value) {
+          contentTa.value = draft.content;
+          cwInput.value = draft.cw;
+          if (draft.cw) setCwOpen(true);
+          if (draftStatusEl && (draft.content || draft.cw)) {
+            draftStatusEl.textContent = cm.draftRestored;
+          }
+          syncSubmitState();
+          previewCtrl?.refresh();
+        }
+      });
+    }
+
+    window.setTimeout(() => {
+      contentTa?.focus({ preventScroll: true });
+      if (contentTa) {
+        const end = contentTa.value.length;
+        try {
+          contentTa.setSelectionRange(end, end);
+        } catch {
+          // ignore
+        }
+      }
+    }, 60);
+  };
+
+  const openEditModal = async (postId: string) => {
+    const seq = ++editLoadSeq;
+    mode = "edit";
+    editingPostId = postId;
+    form.action = `/admin/posts/${encodeURIComponent(postId)}/edit`;
+    if (editAttFlag) editAttFlag.value = "1";
+    if (replyInput) replyInput.value = "";
+    replyBanner?.classList.add("hidden");
+    replyBanner?.classList.remove("flex");
+    if (submitBtn) submitBtn.textContent = updateLabel;
+    setVisReadOnly(true);
+
+    resetFormState();
+    if (contentTa) contentTa.disabled = true;
+    if (submitBtn) submitBtn.disabled = true;
+    if (!dialog.open) dialog.showModal();
+
+    try {
+      const res = await fetch(`/admin/posts/${encodeURIComponent(postId)}/data`, {
+        headers: { Accept: "application/json" },
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as {
+        contentMarkdown: string;
+        cwSummary: string;
+        isSensitive: boolean;
+        visibility: string;
+        attachments?: Array<{
+          id: string;
+          publicUrl: string;
+          posterUrl: string | null;
+          mediaType: string;
+          altText: string;
+        }>;
+      };
+      if (seq !== editLoadSeq || mode !== "edit" || !dialog.open) return;
+
+      setVis(data.visibility === "followers" ? "followers" : "public");
+      clearMediaItems();
+      for (const att of data.attachments ?? []) {
+        mediaItems.push({
+          source: "existing",
+          id: att.id,
+          kind: att.mediaType.toLowerCase().startsWith("video/") ? "video" : "image",
+          publicUrl: att.publicUrl,
+          posterUrl: att.posterUrl ?? null,
+          alt: att.altText ?? "",
+        });
+      }
+      renderMediaPreviews();
+
+      if (contentTa) {
+        contentTa.disabled = false;
+        contentTa.value = data.contentMarkdown ?? "";
+      }
+      if (cwInput) cwInput.value = data.cwSummary ?? "";
+      setCwOpen(Boolean(data.cwSummary));
+      if (sensitiveCheck) sensitiveCheck.checked = Boolean(data.isSensitive);
+      previewCtrl?.syncPref();
+      previewCtrl?.refresh();
+      syncSubmitState();
+
+      window.setTimeout(() => {
+        contentTa?.focus({ preventScroll: true });
+      }, 40);
+    } catch {
+      if (seq !== editLoadSeq) return;
+      dialog.close();
+      showToast(cm.toastLoadFailed);
+    }
+  };
+
+  return { openComposeModal, openEditModal };
+}
+
+const { openComposeModal, openEditModal } = initUnifiedFloatingComposer();
+
+(window as SoliluAdminModalsWindow).__soliluAdminModals = {
+  openComposeModal,
+  openEditModal,
+};

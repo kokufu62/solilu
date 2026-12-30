@@ -8,6 +8,7 @@ const APP_SHELL_URLS = /* __SOLILU_APP_SHELL_URLS__ */ [];
 // Paths and Accept headers that MUST NEVER be cached by the Service Worker (per SPEC.md)
 const EXCLUDED_PATH_PREFIXES = [
   "/admin",
+  "/api/",
   "/internal",
   "/.well-known",
   "/nodeinfo",

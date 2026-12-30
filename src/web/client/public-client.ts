@@ -1,24 +1,40 @@
-// Public UI interactions: right-side slide-in drawer, handle copy, native <dialog> modals/lightbox, SW registration.
+// Public UI interactions: right-side slide-in drawer, handle/URL copy with toast,
+// on-demand admin floating compose/edit modal loader, frameless swipe+pinch lightbox,
+// collapsible long posts, infinite scroll, SW registration.
 import { getClientMessages } from "../../i18n/client.js";
 import { initPostFormLoadingSpinners, setButtonLoading } from "./button-loading.js";
+import { initLightbox } from "./lightbox.js";
 import {
+  closeAllPostMenus,
   initAjaxNavForms,
   initBackRefreshGuard,
   initSmartBackLinks,
 } from "./navigation.js";
+import { showToast } from "./toast.js";
+
+export interface AdminModalsApi {
+  openComposeModal: (
+    replyTarget?: { id: string; preview: string; visibility: string } | null,
+  ) => void;
+  openEditModal: (postId: string) => void;
+}
+
+interface SoliluPublicWindow extends Window {
+  __soliluAdminModals?: AdminModalsApi;
+  __soliluInitCollapsible?: (targets?: ParentNode | Element[]) => void;
+}
 
 const cm = getClientMessages();
 initBackRefreshGuard();
 initSmartBackLinks();
 initAjaxNavForms();
 initPostFormLoadingSpinners();
-
-const drawer = document.getElementById("solilu-drawer");
-const backdrop = document.getElementById("solilu-drawer-backdrop");
-const openMenuBtn = document.getElementById("btn-menu-open");
-const closeMenuBtn = document.getElementById("btn-menu-close");
+initLightbox();
 
 function openDrawer() {
+  const drawer = document.getElementById("solilu-drawer");
+  const backdrop = document.getElementById("solilu-drawer-backdrop");
+  const openMenuBtn = document.getElementById("btn-menu-open");
   if (!drawer || !backdrop) return;
   drawer.classList.remove("translate-x-full");
   drawer.classList.add("translate-x-0");
@@ -28,6 +44,9 @@ function openDrawer() {
 }
 
 function closeDrawer() {
+  const drawer = document.getElementById("solilu-drawer");
+  const backdrop = document.getElementById("solilu-drawer-backdrop");
+  const openMenuBtn = document.getElementById("btn-menu-open");
   if (!drawer || !backdrop) return;
   drawer.classList.add("translate-x-full");
   drawer.classList.remove("translate-x-0");
@@ -36,16 +55,22 @@ function closeDrawer() {
   document.body.classList.remove("overflow-hidden", "lg:overflow-auto");
 }
 
-openMenuBtn?.addEventListener("click", openDrawer);
-closeMenuBtn?.addEventListener("click", closeDrawer);
-backdrop?.addEventListener("click", closeDrawer);
+document.addEventListener("click", (event) => {
+  const target = event.target as HTMLElement | null;
+  if (!target) return;
+  if (target.closest("#btn-menu-open")) {
+    openDrawer();
+    return;
+  }
+  if (target.closest("#btn-menu-close") || target.id === "solilu-drawer-backdrop") {
+    closeDrawer();
+  }
+});
 
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
     closeDrawer();
-    document.querySelectorAll<HTMLDetailsElement>("details[data-post-menu][open]").forEach((el) => {
-      el.open = false;
-    });
+    closeAllPostMenus();
   }
 });
 
@@ -58,6 +83,10 @@ document.addEventListener("click", (event) => {
       el.open = false;
     }
   });
+  // Immediately close menu when clicking any link inside the menu panel (prevents flash-open on back nav)
+  if (activeMenu && target?.closest("[data-post-menu-panel] a")) {
+    activeMenu.open = false;
+  }
 });
 
 // Keep open post action menus within viewport bounds (flip up/down + clamp horizontally/vertically)
@@ -143,6 +172,246 @@ document.addEventListener(
 window.addEventListener("resize", repositionOpenPostMenus);
 window.addEventListener("scroll", repositionOpenPostMenus, { passive: true });
 
+// On-demand loader for admin-client.js (already prefetched in <head> for logged-in operators)
+let adminScriptLoadPromise: Promise<AdminModalsApi | null> | null = null;
+
+function ensureAdminModalsLoaded(): Promise<AdminModalsApi | null> {
+  const win = window as SoliluPublicWindow;
+  if (win.__soliluAdminModals) {
+    return Promise.resolve(win.__soliluAdminModals);
+  }
+  const scriptUrl = document.body.dataset.adminScriptUrl;
+  if (!scriptUrl) {
+    return Promise.resolve(null);
+  }
+  if (adminScriptLoadPromise) {
+    return adminScriptLoadPromise;
+  }
+
+  adminScriptLoadPromise = new Promise<AdminModalsApi | null>((resolve) => {
+    const existing = document.querySelector<HTMLScriptElement>(
+      `script[src="${CSS.escape(scriptUrl)}"]`,
+    );
+    if (existing) {
+      if (win.__soliluAdminModals) {
+        resolve(win.__soliluAdminModals);
+        return;
+      }
+      existing.addEventListener("load", () => resolve(win.__soliluAdminModals ?? null), {
+        once: true,
+      });
+      existing.addEventListener("error", () => resolve(null), { once: true });
+      return;
+    }
+
+    const script = document.createElement("script");
+    script.src = scriptUrl;
+    script.defer = true;
+    script.addEventListener("load", () => resolve(win.__soliluAdminModals ?? null), { once: true });
+    script.addEventListener("error", () => {
+      adminScriptLoadPromise = null;
+      resolve(null);
+    });
+    document.head.appendChild(script);
+  });
+
+  return adminScriptLoadPromise;
+}
+
+// Quietly warm up prefetched admin-client.js during idle time when logged in on timeline/public pages
+if (
+  document.body.dataset.adminScriptUrl &&
+  !(window as SoliluPublicWindow).__soliluAdminModals &&
+  document.getElementById("solilu-compose-modal")
+) {
+  const warmUp = () => {
+    void ensureAdminModalsLoaded();
+  };
+  if (typeof window.requestIdleCallback === "function") {
+    window.requestIdleCallback(warmUp);
+  } else {
+    globalThis.setTimeout(warmUp, 900);
+  }
+}
+
+// Handle in-place post deletion events dispatched by navigation.ts on timeline
+window.addEventListener("solilu:post-deleted", (event) => {
+  const detail = (
+    event as CustomEvent<{ postId: string; rootPostId?: string | null; redirectUrl: string }>
+  ).detail;
+  if (!detail?.postId) return;
+
+  // Remove deleted post card from timeline DOM immediately
+  const tlList = document.getElementById("solilu-timeline-list");
+  if (tlList) {
+    tlList
+      .querySelectorAll<HTMLElement>(`article[data-post-id="${CSS.escape(detail.postId)}"]`)
+      .forEach((el) => el.remove());
+  }
+
+  // Refresh parent/root post card on timeline so its thread reply counter stays accurate
+  const remainingMatch = /^\/posts\/([^/?#]+)/.exec(detail.redirectUrl);
+  const refreshTargetId =
+    detail.rootPostId && detail.rootPostId !== detail.postId
+      ? detail.rootPostId
+      : remainingMatch?.[1] && remainingMatch[1] !== detail.postId
+        ? decodeURIComponent(remainingMatch[1])
+        : null;
+
+  if (refreshTargetId && tlList) {
+    const remainingCard = tlList.querySelector<HTMLElement>(
+      `article[data-post-id="${CSS.escape(refreshTargetId)}"]`,
+    );
+    if (remainingCard) {
+      void fetch(`/api/posts/${encodeURIComponent(refreshTargetId)}/card`, {
+        headers: { Accept: "application/json" },
+        credentials: "same-origin",
+        cache: "no-store",
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data: { html?: string } | null) => {
+          if (!data?.html) return;
+          const tpl = document.createElement("template");
+          tpl.innerHTML = data.html.trim();
+          const nextCard = tpl.content.firstElementChild;
+          if (nextCard) {
+            remainingCard.replaceWith(nextCard);
+            initCollapsiblePosts([nextCard]);
+          }
+        })
+        .catch(() => {});
+    }
+  }
+
+  showToast(cm.toastPostDeleted);
+});
+
+// Handle in-place post update events dispatched by floating edit modal
+window.addEventListener("solilu:post-updated", async (event) => {
+  const detail = (event as CustomEvent<{ postId: string }>).detail;
+  if (!detail?.postId) return;
+
+  const tlList = document.getElementById("solilu-timeline-list");
+  const existingCard = tlList?.querySelector<HTMLElement>(
+    `article[data-post-id="${CSS.escape(detail.postId)}"]`,
+  );
+  if (existingCard) {
+    try {
+      const res = await fetch(`/api/posts/${encodeURIComponent(detail.postId)}/card`, {
+        headers: { Accept: "application/json" },
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { html?: string };
+        if (data.html) {
+          const tpl = document.createElement("template");
+          tpl.innerHTML = data.html.trim();
+          const nextCard = tpl.content.firstElementChild;
+          if (nextCard) {
+            existingCard.replaceWith(nextCard);
+            initCollapsiblePosts([nextCard]);
+          }
+        }
+      }
+    } catch {
+      // ignore refresh failure; post is already saved
+    }
+    return;
+  }
+
+  // If currently on the thread detail page (/posts/:id), reload cleanly to reflect the updated post
+  if (document.getElementById("solilu-thread-list")) {
+    window.location.reload();
+  }
+});
+
+// Handle in-place post creation events dispatched by floating compose modal
+window.addEventListener("solilu:post-created", async (event) => {
+  const detail = (event as CustomEvent<{ replyToId?: string | null }>).detail ?? {};
+  const tlList = document.getElementById("solilu-timeline-list");
+  const emptyBox = document.getElementById("solilu-timeline-empty");
+
+  // Refresh timeline top if viewing unfiltered home timeline
+  if ((tlList || emptyBox) && window.location.pathname === "/" && !window.location.search) {
+    try {
+      const res = await fetch("/?partial=1", {
+        headers: { Accept: "application/json" },
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { html?: string };
+        if (data.html) {
+          const tpl = document.createElement("template");
+          tpl.innerHTML = data.html;
+          const fetchedCards = Array.from(tpl.content.children);
+          if (tlList) {
+            const existingIds = new Set(
+              Array.from(tlList.querySelectorAll<HTMLElement>("article[data-post-id]")).map(
+                (el) => el.dataset.postId ?? "",
+              ),
+            );
+            const newCards = fetchedCards.filter((el) => {
+              const id = el instanceof HTMLElement ? el.dataset.postId : "";
+              return Boolean(id && !existingIds.has(id));
+            });
+            if (newCards.length > 0) {
+              tlList.prepend(...newCards);
+              initCollapsiblePosts(newCards);
+            }
+          } else if (emptyBox && fetchedCards.length > 0) {
+            const newList = document.createElement("div");
+            newList.id = "solilu-timeline-list";
+            newList.className =
+              "solilu-air-card divide-y divide-green-100/80 border-x-0 border-t-0 bg-white sm:rounded-2xl sm:border";
+            newList.append(...fetchedCards);
+            emptyBox.replaceWith(newList);
+            initCollapsiblePosts(fetchedCards);
+          }
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  // Also refresh parent post card on timeline so its thread reply counter appears/increments immediately
+  if (detail.replyToId && tlList) {
+    const parentCard = tlList.querySelector<HTMLElement>(
+      `article[data-post-id="${CSS.escape(detail.replyToId)}"]`,
+    );
+    if (parentCard) {
+      try {
+        const res = await fetch(`/api/posts/${encodeURIComponent(detail.replyToId)}/card`, {
+          headers: { Accept: "application/json" },
+          credentials: "same-origin",
+          cache: "no-store",
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { html?: string };
+          if (data.html) {
+            const tpl = document.createElement("template");
+            tpl.innerHTML = data.html.trim();
+            const nextCard = tpl.content.firstElementChild;
+            if (nextCard) {
+              parentCard.replaceWith(nextCard);
+              initCollapsiblePosts([nextCard]);
+            }
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  // Refresh thread page if replying while viewing /posts/:id
+  if (detail.replyToId && window.location.pathname.startsWith("/posts/")) {
+    window.location.reload();
+  }
+});
+
 const copyBtnStates = new WeakMap<HTMLElement, { origHtml: string; timer?: number }>();
 
 async function copyTextToClipboard(text: string): Promise<boolean> {
@@ -173,10 +442,22 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
   }
 }
 
+function isPlainLeftClick(event: MouseEvent): boolean {
+  return (
+    !event.defaultPrevented &&
+    event.button === 0 &&
+    !event.metaKey &&
+    !event.ctrlKey &&
+    !event.shiftKey &&
+    !event.altKey
+  );
+}
+
 document.addEventListener("click", async (event) => {
   const target = event.target as HTMLElement | null;
   if (!target) return;
 
+  // 1. Copy handle button
   const copyBtn = target.closest<HTMLElement>("[data-copy-handle]");
   if (copyBtn) {
     const handle = copyBtn.dataset.copyHandle;
@@ -190,7 +471,8 @@ document.addEventListener("click", async (event) => {
         window.clearTimeout(state.timer);
       }
       copyBtn.innerHTML =
-        '<svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="m5 13 4 4L19 7"/></svg>';
+        '<svg class="h-3.5 w-3.5 text-green-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="m5 13 4 4L19 7"/></svg>';
+      showToast(cm.toastHandleCopied);
       state.timer = window.setTimeout(() => {
         copyBtn.innerHTML = state.origHtml;
         state.timer = undefined;
@@ -199,47 +481,19 @@ document.addEventListener("click", async (event) => {
     return;
   }
 
+  // 2. Copy post URL button
   const copyUrlBtn = target.closest<HTMLElement>("[data-copy-url]");
   if (copyUrlBtn) {
     const url = copyUrlBtn.dataset.copyUrl;
     if (url && (await copyTextToClipboard(url))) {
-      let state = copyBtnStates.get(copyUrlBtn);
-      if (!state) {
-        state = { origHtml: copyUrlBtn.innerHTML };
-        copyBtnStates.set(copyUrlBtn, state);
-      }
-      if (state.timer !== undefined) {
-        window.clearTimeout(state.timer);
-      }
-      copyUrlBtn.textContent = "";
-      const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-      icon.setAttribute("class", "h-3.5 w-3.5 shrink-0 text-green-700");
-      icon.setAttribute("viewBox", "0 0 24 24");
-      icon.setAttribute("fill", "none");
-      icon.setAttribute("stroke", "currentColor");
-      icon.setAttribute("stroke-width", "2.5");
-      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-      path.setAttribute("stroke-linecap", "round");
-      path.setAttribute("stroke-linejoin", "round");
-      path.setAttribute("d", "m5 13 4 4L19 7");
-      icon.appendChild(path);
-      const label = document.createElement("span");
-      label.className = "text-green-700";
-      label.textContent = cm.copied;
-      copyUrlBtn.append(icon, label);
-
       const menu = copyUrlBtn.closest<HTMLDetailsElement>("details[data-post-menu]");
-      state.timer = window.setTimeout(() => {
-        if (menu) {
-          menu.open = false;
-        }
-        copyUrlBtn.innerHTML = state.origHtml;
-        state.timer = undefined;
-      }, 700);
+      if (menu) menu.open = false;
+      showToast(cm.toastUrlCopied);
     }
     return;
   }
 
+  // 3. Open / close generic <dialog>
   const openDialogBtn = target.closest<HTMLElement>("[data-open-dialog]");
   if (openDialogBtn) {
     const id = openDialogBtn.dataset.openDialog;
@@ -257,6 +511,7 @@ document.addEventListener("click", async (event) => {
     return;
   }
 
+  // 4. Expand collapsed long post
   const expandPostBtn = target.closest<HTMLButtonElement>("[data-collapsible-expand]");
   if (expandPostBtn) {
     const container = expandPostBtn.closest<HTMLElement>("[data-collapsible-post]");
@@ -273,36 +528,59 @@ document.addEventListener("click", async (event) => {
     return;
   }
 
-  const lightboxBtn = target.closest<HTMLElement>("[data-lightbox-src]");
-  if (lightboxBtn) {
-    const src = lightboxBtn.dataset.lightboxSrc ?? "";
-    const alt = lightboxBtn.dataset.lightboxAlt ?? "";
-    const dlg = document.getElementById("solilu-lightbox") as HTMLDialogElement | null;
-    const img = document.getElementById("solilu-lightbox-img") as HTMLImageElement | null;
-    if (dlg && img) {
-      img.src = src;
-      img.alt = alt;
-      dlg.showModal();
+  // 5. Floating Compose Modal trigger (FAB / sidebar compose link)
+  const composeTrigger = target.closest<HTMLElement>("[data-open-compose-modal]");
+  if (composeTrigger && isPlainLeftClick(event) && document.getElementById("solilu-compose-modal")) {
+    event.preventDefault();
+    closeDrawer();
+    closeAllPostMenus();
+    const api = await ensureAdminModalsLoaded();
+    if (api) {
+      api.openComposeModal(null);
+    } else if (composeTrigger instanceof HTMLAnchorElement) {
+      window.location.assign(composeTrigger.href);
+    }
+    return;
+  }
+
+  // 6. Floating Compose Reply trigger
+  const replyTrigger = target.closest<HTMLElement>("[data-open-compose-reply]");
+  if (replyTrigger && isPlainLeftClick(event) && document.getElementById("solilu-compose-modal")) {
+    const replyId = replyTrigger.dataset.openComposeReply;
+    if (replyId) {
+      event.preventDefault();
+      closeAllPostMenus();
+      const api = await ensureAdminModalsLoaded();
+      if (api) {
+        api.openComposeModal({
+          id: replyId,
+          preview: replyTrigger.dataset.replyPreview ?? "",
+          visibility: replyTrigger.dataset.replyVisibility ?? "public",
+        });
+      } else if (replyTrigger instanceof HTMLAnchorElement) {
+        window.location.assign(replyTrigger.href);
+      }
+      return;
+    }
+  }
+
+  // 7. Floating Edit Modal trigger (reuses unified #solilu-compose-modal)
+  const editTrigger = target.closest<HTMLElement>("[data-open-edit-post]");
+  if (editTrigger && isPlainLeftClick(event) && document.getElementById("solilu-compose-modal")) {
+    const postId = editTrigger.dataset.openEditPost;
+    if (postId) {
+      event.preventDefault();
+      closeAllPostMenus();
+      const api = await ensureAdminModalsLoaded();
+      if (api) {
+        api.openEditModal(postId);
+      } else if (editTrigger instanceof HTMLAnchorElement) {
+        window.location.assign(editTrigger.href);
+      }
+      return;
     }
   }
 });
-
-// Clear lightbox image src on close and close whenever clicking anywhere outside the image
-const lightboxDialog = document.getElementById("solilu-lightbox") as HTMLDialogElement | null;
-if (lightboxDialog) {
-  lightboxDialog.addEventListener("click", (event) => {
-    if (event.target === lightboxDialog) {
-      lightboxDialog.close();
-    }
-  });
-  lightboxDialog.addEventListener("close", () => {
-    const img = document.getElementById("solilu-lightbox-img") as HTMLImageElement | null;
-    if (img) {
-      img.removeAttribute("src");
-      img.alt = "";
-    }
-  });
-}
 
 // Remote Follow modal form: resolve remote subscribe URL via JSON API with inline errors
 const followDialog = document.getElementById("solilu-follow-modal") as HTMLDialogElement | null;
@@ -421,9 +699,9 @@ if (clearDraftMatch?.[1]) {
   }
 }
 
-// Close dialogs when clicking backdrop
+// Close non-lightbox dialogs when clicking their backdrop
 document.addEventListener("click", (event) => {
-  if (event.target instanceof HTMLDialogElement) {
+  if (event.target instanceof HTMLDialogElement && event.target.id !== "solilu-lightbox") {
     const rect = event.target.getBoundingClientRect();
     const inside =
       event.clientX >= rect.left &&
@@ -479,7 +757,10 @@ function initCollapsiblePosts(targets: ParentNode | Element[] = document): void 
   const containers: HTMLElement[] = [];
   if (Array.isArray(targets)) {
     for (const el of targets) {
-      if (el instanceof HTMLElement && el.matches('[data-collapsible-post]:not([data-collapsible-expanded="1"])')) {
+      if (
+        el instanceof HTMLElement &&
+        el.matches('[data-collapsible-post]:not([data-collapsible-expanded="1"])')
+      ) {
         containers.push(el);
       }
       el.querySelectorAll<HTMLElement>(
@@ -530,6 +811,8 @@ function initCollapsiblePosts(targets: ParentNode | Element[] = document): void 
     expandBtn.setAttribute("aria-expanded", shouldCollapse ? "false" : "true");
   }
 }
+
+(window as SoliluPublicWindow).__soliluInitCollapsible = initCollapsiblePosts;
 
 initCollapsiblePosts(document);
 document.fonts?.ready.then(() => initCollapsiblePosts(document));

@@ -67,13 +67,15 @@ export function TimelinePage({
       actorRow={actorRow}
       origin={origin}
       isAdmin={isAdmin}
+      csrfToken={csrfToken}
+      returnTo={returnTo}
       activeNav="timeline"
       filter={filter}
       searchAction={basePath}
       followBadgeCount={followBadgeCount}
     >
       {!actorRow && (
-        <div class="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
+        <div class="mx-3 mt-3 mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900 sm:mx-0 sm:mt-0">
           {t.setupIncompletePre}
           <code>pnpm cli init</code>
           {t.setupIncompletePost}
@@ -81,13 +83,13 @@ export function TimelinePage({
       )}
 
       {activeTag && (
-        <div class="mb-2.5 flex items-center justify-between rounded-xl border border-green-200 bg-green-100/70 px-3 py-1.5 text-xs">
+        <div class="mx-3 mt-2.5 mb-2.5 flex items-center justify-between rounded-full border border-green-200/80 bg-green-100/70 px-3.5 py-1.5 text-xs sm:mx-0 sm:mt-0">
           <strong class="text-green-900">#{activeTag}</strong>
           <a
             href="/"
             aria-label={t.remove}
             title={t.remove}
-            class="inline-flex h-6 w-6 items-center justify-center rounded-lg text-green-800 hover:bg-green-200/60 hover:text-green-950"
+            class="inline-flex h-6 w-6 items-center justify-center rounded-full text-green-800 hover:bg-green-200/60 hover:text-green-950"
           >
             ×
           </a>
@@ -95,19 +97,19 @@ export function TimelinePage({
       )}
 
       {hasSearchOrDate && (
-        <div class="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-green-200 bg-green-50/80 px-3 py-1.5 text-xs text-stone-700">
+        <div class="mx-3 mt-2.5 mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-green-200/80 bg-green-50/80 px-3.5 py-2 text-xs text-stone-700 sm:mx-0 sm:mt-0">
           <div class="flex flex-wrap items-center gap-1.5">
             <span class="font-semibold">
               {t.postCount(posts.length)}
               {nextCursor ? "+" : ""}
             </span>
             {filter.q && (
-              <span class="rounded-md border border-green-200 bg-white px-2 py-0.5">
+              <span class="rounded-full border border-green-200 bg-white px-2.5 py-0.5">
                 {filter.q}
               </span>
             )}
             {(filter.from || filter.to) && (
-              <span class="rounded-md border border-green-200 bg-white px-2 py-0.5">
+              <span class="rounded-full border border-green-200 bg-white px-2.5 py-0.5">
                 {filter.from || ""}–{filter.to || ""}
               </span>
             )}
@@ -116,7 +118,7 @@ export function TimelinePage({
             <a
               href={toggleSortUrl}
               title={filter.sort === "desc" ? t.switchToAsc : t.switchToDesc}
-              class="rounded-lg border border-green-300 bg-white px-2 py-0.5 font-medium text-green-800 hover:bg-green-100"
+              class="rounded-full border border-green-300 bg-white px-2.5 py-0.5 font-medium text-green-800 hover:bg-green-100"
             >
               {filter.sort === "desc" ? t.sortNewestLabel : t.sortOldestLabel}
             </a>
@@ -124,7 +126,7 @@ export function TimelinePage({
               href={basePath}
               aria-label={t.remove}
               title={t.clear}
-              class="inline-flex h-6 w-6 items-center justify-center rounded-lg text-green-800 hover:bg-green-100"
+              class="inline-flex h-6 w-6 items-center justify-center rounded-full text-green-800 hover:bg-green-100"
             >
               ×
             </a>
@@ -133,12 +135,18 @@ export function TimelinePage({
       )}
 
       {posts.length === 0 ? (
-        <div class="rounded-xl border border-green-200/70 bg-white p-8 text-center text-xs text-stone-400">
+        <div
+          id="solilu-timeline-empty"
+          class="solilu-air-card border-x-0 px-6 py-12 text-center text-xs text-stone-400 sm:rounded-2xl sm:border-x"
+        >
           {hasSearchOrDate ? t.noMatchingPosts : t.noPostsYet}
         </div>
       ) : (
         <>
-          <div id="solilu-timeline-list" class="flex flex-col gap-2.5">
+          <div
+            id="solilu-timeline-list"
+            class="solilu-air-card divide-y divide-green-100/80 border-x-0 border-t-0 bg-white sm:rounded-2xl sm:border"
+          >
             {actorRow &&
               posts.map((post) => (
                 <PostCard
@@ -155,6 +163,7 @@ export function TimelinePage({
                   showSensitiveWithoutCw={settings.showSensitiveWithoutCw}
                   mediaThumbnailSize={settings.mediaThumbnailSize}
                   collapseLongPost
+                  variant="timeline"
                 />
               ))}
           </div>
@@ -164,12 +173,12 @@ export function TimelinePage({
               id="solilu-load-more-wrap"
               data-next-cursor={nextCursor}
               data-base-url={buildFilterUrl(basePath, filter)}
-              class="mt-3 flex justify-center"
+              class="mt-4 flex justify-center"
             >
               <a
                 id="btn-load-more"
                 href={buildFilterUrl(basePath, filter, {}, nextCursor)}
-                class="inline-flex items-center justify-center rounded-xl border border-green-200/80 bg-white px-4 py-1.5 text-xs font-medium text-stone-600 shadow-xs transition hover:border-green-300 hover:bg-green-50/50 hover:text-green-800"
+                class="solilu-air-card inline-flex items-center justify-center rounded-full px-5 py-1.5 text-xs font-medium text-stone-600 transition hover:bg-green-50/70 hover:text-green-800"
               >
                 {t.loadMore}
               </a>
@@ -211,20 +220,15 @@ export function ThreadPage({
       actorRow={actorRow}
       origin={origin}
       isAdmin={isAdmin}
+      csrfToken={csrfToken}
+      returnTo={threadReturnTo}
       activeNav="timeline"
       followBadgeCount={followBadgeCount}
     >
-      <div class="mb-2.5">
-        <a
-          href="/"
-          data-smart-back="timeline"
-          class="inline-flex items-center gap-1 rounded-full border border-green-200/80 bg-white px-2.5 py-1 text-xs font-medium text-stone-600 hover:border-green-300 hover:text-green-800"
-        >
-          {t.back}
-        </a>
-      </div>
-
-      <div class="flex flex-col gap-2.5">
+      <div
+        id="solilu-thread-list"
+        class="solilu-air-card divide-y divide-green-100/80 border-x-0 border-t-0 bg-white sm:rounded-2xl sm:border"
+      >
         {threadPosts.map((post, idx) => (
           <PostCard
             key={post.id}
@@ -241,6 +245,7 @@ export function ThreadPage({
             expandCwByDefault={settings.expandCwByDefault}
             showSensitiveWithoutCw={settings.showSensitiveWithoutCw}
             mediaThumbnailSize={settings.mediaThumbnailSize}
+            variant="thread"
           />
         ))}
       </div>
@@ -256,6 +261,7 @@ export function LegalPage({
   actorRow,
   origin,
   isAdmin = false,
+  csrfToken,
   followBadgeCount = 0,
 }: {
   kind?: "about" | "privacy";
@@ -265,6 +271,7 @@ export function LegalPage({
   actorRow?: ActorRow | null;
   origin?: string;
   isAdmin?: boolean;
+  csrfToken?: string;
   followBadgeCount?: number;
 }) {
   return (
@@ -274,11 +281,12 @@ export function LegalPage({
       actorRow={actorRow}
       origin={origin}
       isAdmin={isAdmin}
+      csrfToken={csrfToken}
       activeNav={kind}
       followBadgeCount={followBadgeCount}
     >
-      <article class="rounded-xl border border-green-200/80 bg-white p-4 shadow-xs sm:p-5">
-        <h1 class="mb-3 text-base font-bold text-stone-700">{title}</h1>
+      <article class="solilu-air-card border-x-0 bg-white p-5 sm:rounded-2xl sm:border sm:p-6">
+        <h1 class="mb-3.5 text-base font-bold text-stone-700">{title}</h1>
         <div class="prose-solilu text-[13px] text-stone-600">{raw(htmlContent)}</div>
       </article>
     </Layout>
@@ -289,7 +297,7 @@ export function TombstonePage({ settings }: { settings: SiteSettingsRow }) {
   const t = getMessages(settings.locale);
   return (
     <Layout title={t.tombstoneTitle} settings={settings}>
-      <div class="rounded-xl border border-green-200/80 bg-white p-6 text-center">
+      <div class="solilu-air-card border-x-0 bg-white p-8 text-center sm:rounded-2xl sm:border">
         <h1 class="text-sm font-bold text-stone-700">{t.tombstoneHeading}</h1>
         <p class="mt-2 text-xs text-stone-500">{t.tombstoneBody}</p>
       </div>
