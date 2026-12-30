@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { blockActorAndReject } from "../src/ap/federation.js";
-import { createAndFederatePost } from "../src/ap/posts.js";
+import { createAndFederatePost, deleteAndFederatePost } from "../src/ap/posts.js";
 import { createApp, type AppInstance } from "../src/app.js";
 import { createAdminSession, SESSION_COOKIE_NAME } from "../src/auth/session.js";
 import { initializeSoloInstance } from "../src/cli/init.js";
@@ -467,5 +467,17 @@ describe("Anonymous Fediverse Like & Misskey reaction acceptance", () => {
     );
     expect(likeOffRes.status).toBe(200);
     expect(await likeOffRes.json()).toEqual({ ok: true, liked: false, likeCount: 0 });
+
+    // Deleting a post also removes any remaining anonymous post_likes records
+    await postInbox({
+      "@context": "https://www.w3.org/ns/activitystreams",
+      id: "https://mastodon.example/like/before-delete",
+      type: "Like",
+      actor: "https://mastodon.example/users/fan",
+      object: post.uri,
+    });
+    expect(await dbCtx.db.select().from(postLikes)).toHaveLength(1);
+    await deleteAndFederatePost(dbCtx, config, instance.federation, post.id);
+    expect(await dbCtx.db.select().from(postLikes)).toHaveLength(0);
   });
 });
