@@ -466,6 +466,7 @@ export function AdminSettingsPage({
   return (
     <Layout
       title={t.adminTitle}
+      headerTitle={t.adminHeading}
       settings={settings}
       actorRow={actorRow}
       origin={origin}
@@ -480,8 +481,8 @@ export function AdminSettingsPage({
         data-ajax-nav-scope="replace"
         class="solilu-air-card divide-y divide-green-100/80 border-x-0 border-t-0 bg-white sm:rounded-2xl sm:border"
       >
-        {/* Settings top header */}
-        <div class="px-4 py-4 sm:px-6">
+        {/* Settings top header (desktop only; mobile shows centered page title in header) */}
+        <div class="hidden px-4 py-4 sm:px-6 lg:block">
           <h1 class="text-base font-bold text-stone-700">{t.adminHeading}</h1>
         </div>
 
