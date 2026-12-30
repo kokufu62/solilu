@@ -131,10 +131,19 @@ describe("Issue #32 UI brush-up: Air redesign, floating modals, profile auto-lin
     expect(partialJson.html).toContain("data-thread-root-indicator");
     expect(partialJson.html).toContain("スレッド (2)");
 
-    // English locale renders "Thread (1)"
+    // Timeline child post shows muted "返信" label, whereas thread detail page omits the redundant label
+    expect(anonHtml).toContain('<span class="solilu-label">返信</span>');
+    const threadHtml = await (
+      await instance.app.request(`https://ui.solilu.example/posts/${root.id}`)
+    ).text();
+    expect(threadHtml).not.toContain('<span class="solilu-label">返信</span>');
+    expect(threadHtml).not.toContain("data-thread-root-indicator");
+
+    // English locale renders "Thread (1)" and "Reply"
     await dbCtx.db.update(siteSettings).set({ locale: "en" }).where(eq(siteSettings.id, 1));
     const anonEnHtml = await (await instance.app.request("https://ui.solilu.example/")).text();
     expect(anonEnHtml).toContain("Thread (1)");
+    expect(anonEnHtml).toContain('<span class="solilu-label">Reply</span>');
   });
 
   it("redirects to a remaining thread post when deleting the focused post in a thread, and to / when deleting the last post", async () => {
