@@ -5,6 +5,13 @@
 // - Closes open post menus on navigation / bfcache restore so menus never flash open on return
 import { getClientMessages } from "../../i18n/client.js";
 import { setButtonLoading } from "./button-loading.js";
+import {
+  clearTimelineSnapshot,
+  markTimelinePostDeleted,
+  markTimelinePostMutated,
+  markTimelineRestorePending,
+  readTimelineSnapshot,
+} from "./timeline-state.js";
 import { showToast } from "./toast.js";
 
 const REFRESH_ON_BACK_KEY = "solilu_refresh_on_back";
@@ -158,9 +165,6 @@ export function initSmartBackLinks(): void {
     const link = target?.closest<HTMLAnchorElement>("a[data-smart-back]");
     if (!link) return;
 
-    const refPath = getSameOriginReferrerPath();
-    if (!refPath || !canSafelyGoBack()) return;
-
     const href = link.getAttribute("href") ?? "/";
     let targetPath: string;
     try {
@@ -172,13 +176,27 @@ export function initSmartBackLinks(): void {
     }
 
     const mode = link.dataset.smartBack;
+    const refPath = getSameOriginReferrerPath();
     const matchesTimeline =
       mode === "timeline" &&
-      (refPath === "/" || refPath.startsWith("/?") || refPath.startsWith("/tags/"));
+      Boolean(refPath && (refPath === "/" || refPath.startsWith("/?") || refPath.startsWith("/tags/")));
 
-    if (refPath === targetPath || matchesTimeline) {
+    if (refPath && canSafelyGoBack() && (refPath === targetPath || matchesTimeline)) {
+      if (mode === "timeline") {
+        markTimelineRestorePending(refPath);
+      }
       event.preventDefault();
       window.history.back();
+      return;
+    }
+
+    // Fallback normal navigation to timeline (e.g. after reload/nested link when referrer no longer matches):
+    // mark restore pending if we hold a fresh snapshot for the target timeline URL.
+    if (mode === "timeline") {
+      const snap = readTimelineSnapshot();
+      if (snap && snap.url === targetPath) {
+        markTimelineRestorePending(targetPath);
+      }
     }
   });
 }
@@ -309,6 +327,9 @@ async function refreshReplaceScopeInPlace(redirectUrl: string): Promise<boolean>
     // Keep exact scroll position without jumping to top
     window.scrollTo({ top: savedScrollY, behavior: "instant" as ScrollBehavior });
 
+    // Invalidate cached timeline snapshot so changed settings/profile apply when returning to timeline
+    clearTimelineSnapshot();
+
     if (flashMsg) {
       showToast(flashMsg);
     }
@@ -393,6 +414,19 @@ export function initAjaxNavForms(): void {
               new CustomEvent("solilu:ajax-form-settled", { detail: { form, ok: true } }),
             );
             return;
+          }
+          clearTimelineSnapshot();
+        }
+
+        // Record post delete/edit mutations when navigating back from non-timeline pages (e.g. /posts/:id)
+        if (deletePostId) {
+          markTimelinePostDeleted(deletePostId, deleteRootId);
+        } else {
+          const editMatch = /^\/admin\/posts\/([^/]+)\/edit$/.exec(
+            new URL(form.getAttribute("action") ?? "", window.location.origin).pathname,
+          );
+          if (editMatch?.[1]) {
+            markTimelinePostMutated(decodeURIComponent(editMatch[1]));
           }
         }
 
