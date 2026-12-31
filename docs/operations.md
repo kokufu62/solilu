@@ -87,7 +87,7 @@ gcloud tasks list \
 
 1. **GitHub Actions 週次監査（`.github/workflows/security-audit.yml`）**:
    - 毎週月曜 09:00 JST（および手動 `workflow_dispatch`）に本番依存パッケージへ `pnpm audit --prod --audit-level=moderate` を実行します。
-   - 脆弱性を検出した場合のみ `security` ラベル付きの Issue を自動作成（すでに Open な Issue がある場合は重複作成せず、変化時のみ更新・解消時は自動クローズ）します。
+   - 脆弱性を検出した場合は公開 Issue を自動起票せず、ワークフローを失敗させて GitHub Actions 通知と Job Summary で把握できるようにしています。
 2. **Dependabot Alerts / Security Updates**:
    - GitHub リポジトリの **Settings → Code security** で **Dependabot alerts** と **Dependabot security updates** を有効化しておくと、リアルタイム通知および修正 PR の自動作成も利用できます。
 

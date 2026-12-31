@@ -69,9 +69,9 @@ describe("Issue #32 UI brush-up: Air redesign, floating modals, profile auto-lin
 
   it("auto-links http(s) URLs in profile summary safely while escaping HTML and rejecting unsafe schemes", async () => {
     const html = renderProfileSummaryHtml(
-      'soliluはじめました\nmisskey.io : https://misskey.io/@kokufu62\n(https://example.com/path_(1)).\n<script>alert(1)</script> javascript:alert(2)',
+      'soliluはじめました\nmisskey : https://example.social/@alice\n(https://example.com/path_(1)).\n<script>alert(1)</script> javascript:alert(2)',
     );
-    expect(html).toContain('href="https://misskey.io/@kokufu62"');
+    expect(html).toContain('href="https://example.social/@alice"');
     expect(html).toContain('rel="me nofollow noopener noreferrer"');
     expect(html).toContain('target="_blank"');
     expect(html).toContain('href="https://example.com/path_(1)"');

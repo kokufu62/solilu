@@ -89,3 +89,12 @@ npx @fedify/cli tunnel 3000   # 実 Mastodon / Misskey とのテスト結合用�
 ```
 
 Google Cloud への本番構築手順の詳細は [docs/deploy-gcp.md](./docs/deploy-gcp.md)（および [infra/README.md](./infra/README.md)）を参照してください。
+
+## セキュリティ
+
+セキュリティ上の脆弱性を発見された場合は、公開 Issue ではなく [SECURITY.md](./SECURITY.md) の手順に従って非公開でご報告ください。
+
+## ライセンス
+
+本プロジェクトは [MIT License](./LICENSE) の下で公開されています。
+

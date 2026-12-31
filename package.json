@@ -4,6 +4,14 @@
   "private": true,
   "description": "Solo-author ActivityPub microblogging application with PWA",
   "license": "MIT",
+  "homepage": "https://github.com/kokufu62/solilu#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kokufu62/solilu.git"
+  },
+  "bugs": {
+    "url": "https://github.com/kokufu62/solilu/issues"
+  },
   "type": "module",
   "packageManager": "pnpm@10.15.1",
   "engines": {
