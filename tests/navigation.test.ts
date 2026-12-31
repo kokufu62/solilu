@@ -225,20 +225,24 @@ describe("Navigation, history-clean AJAX POSTs, and performance optimizations", 
 
     const adminScriptUrl = assetUrl("/assets/admin-client.js");
 
-    // Anonymous home page: includes speculationrules, does NOT prefetch admin-client.js
+    // Anonymous home page: includes speculationrules, timeline settings sig, and does NOT expose csrf or prefetch admin-client.js
     const anonHome = await instance.app.request("https://nav.solilu.example/");
     expect(anonHome.status).toBe(200);
     const anonHtml = await anonHome.text();
     expect(anonHtml).toContain('<script type="speculationrules">');
+    expect(anonHtml).toContain('data-tl-settings="ja|large|0|0|public"');
+    expect(anonHtml).not.toContain("data-tl-csrf=");
     expect(anonHtml).not.toContain(`rel="prefetch" href="${adminScriptUrl}"`);
 
-    // Logged-in home page: prefetches admin-client.js and marks delete forms with data-ajax-nav="back"
+    // Logged-in home page: prefetches admin-client.js, exposes data-tl-csrf for restored cards, and marks delete forms with data-ajax-nav="back"
     const adminHome = await instance.app.request("https://nav.solilu.example/", {
       headers: { Cookie: cookieHeader },
     });
     expect(adminHome.status).toBe(200);
     const adminHomeHtml = await adminHome.text();
     expect(adminHomeHtml).toContain(`rel="prefetch" href="${adminScriptUrl}"`);
+    expect(adminHomeHtml).toContain('data-tl-settings="ja|large|0|0|public"');
+    expect(adminHomeHtml).toContain(`data-tl-csrf="${csrfToken}"`);
     expect(adminHomeHtml).toContain('data-ajax-nav="back"');
 
     // Compose page with replyTo: prefetches base in parallel, renders reply preview + smart-back + autofocus

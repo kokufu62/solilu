@@ -11,6 +11,7 @@ import {
   stripFlashQueryParam,
   submitFormAjax,
 } from "./navigation.js";
+import { clearTimelineSnapshot } from "./timeline-state.js";
 import { showToast } from "./toast.js";
 
 const cm = getClientMessages();
@@ -53,6 +54,7 @@ if (loginBtn) {
         const err = await verifyRes.json().catch(() => ({}));
         throw new Error(err.error || cm.failedPasskeyAuth);
       }
+      clearTimelineSnapshot();
       window.location.replace("/admin/compose");
     } catch (err) {
       setAuthStatus(err instanceof Error ? err.message : String(err), true);
@@ -92,6 +94,7 @@ if (setupBtn) {
         const err = await verifyRes.json().catch(() => ({}));
         throw new Error(err.error || cm.failedPasskeyReg);
       }
+      clearTimelineSnapshot();
       window.location.replace("/admin/compose");
     } catch (err) {
       setAuthStatus(err instanceof Error ? err.message : String(err), true);
