@@ -132,7 +132,7 @@ function main() {
     "",
     "### 対応メモ",
     "- 更新前に `pnpm run check:licenses`（AGPL/GPL 等の禁止ライセンス混入防止）・`pnpm run typecheck`・`pnpm run build`・`pnpm run test` の通過を確認してください。",
-    "- すべての脆弱性が解消されると、次回の定期監査（または手動実行）でこの Issue は自動的にクローズされます。",
+    "- 詳細な非公開アラートと自動修正 PR は GitHub の Dependabot alerts / security updates もあわせて確認してください。",
     "",
     runUrl
       ? `_最終確認: ${checkedAt}（[実行ログ](${runUrl})）_`
