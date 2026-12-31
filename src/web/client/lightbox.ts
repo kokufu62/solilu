@@ -101,8 +101,8 @@ export function initLightbox(): void {
     const img = getActiveImg();
     if (!img || nextScale <= 1.01) return { x: 0, y: 0 };
     const rect = img.getBoundingClientRect();
-    const baseW = scale > 0 ? rect.width / scale : rect.width;
-    const baseH = scale > 0 ? rect.height / scale : rect.height;
+    const baseW = img.offsetWidth || (scale > 0 ? rect.width / scale : rect.width);
+    const baseH = img.offsetHeight || (scale > 0 ? rect.height / scale : rect.height);
     const scaledW = baseW * nextScale;
     const scaledH = baseH * nextScale;
     const vw = getStageWidth();
@@ -173,7 +173,7 @@ export function initLightbox(): void {
       const dot = document.createElement("span");
       dot.className =
         idx === currentIndex
-          ? "h-1.5 w-4 rounded-full bg-white transition-all"
+          ? "h-1.5 w-4 rounded-full bg-white/95 transition-all"
           : "h-1.5 w-1.5 rounded-full bg-white/45 transition-all";
       dotsEl.appendChild(dot);
     });
@@ -501,6 +501,7 @@ export function initLightbox(): void {
       const insideImg = isPointInsideImage(t.clientX, t.clientY);
 
       if (!insideImg) {
+        event.preventDefault();
         lastTapTime = 0;
         dialog.close();
       } else if (
@@ -575,7 +576,7 @@ export function initLightbox(): void {
     }
   });
 
-  window.addEventListener("mouseup", () => {
+  const resetMouseDrag = () => {
     if (mouseMode === "none") return;
     const prevMode = mouseMode;
     mouseMode = "none";
@@ -587,7 +588,10 @@ export function initLightbox(): void {
     } else if (prevMode === "swipe" && swipeOffsetX !== 0) {
       goToIndex(currentIndex, true);
     }
-  });
+  };
+
+  window.addEventListener("mouseup", resetMouseDrag);
+  window.addEventListener("blur", resetMouseDrag);
 
   stage.addEventListener("dblclick", (event) => {
     if (!dialog.open) return;

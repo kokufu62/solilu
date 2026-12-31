@@ -269,8 +269,10 @@ async function refreshReplaceScopeInPlace(redirectUrl: string): Promise<boolean>
 
   const savedScrollY = window.scrollY;
   const openDetailsKeys = new Set<string>();
-  currentScope.querySelectorAll<HTMLDetailsElement>("details[open]").forEach((d, idx) => {
-    openDetailsKeys.add(d.dataset.keepOpenKey || `idx:${idx}`);
+  currentScope.querySelectorAll<HTMLDetailsElement>("details").forEach((d, idx) => {
+    if (d.open) {
+      openDetailsKeys.add(d.dataset.keepOpenKey || `idx:${idx}`);
+    }
   });
 
   const flashMsg = target.searchParams.get("msg") ?? "";
@@ -300,6 +302,15 @@ async function refreshReplaceScopeInPlace(redirectUrl: string): Promise<boolean>
     const nextBrand = nextHtml.style.getPropertyValue("--solilu-brand");
     if (nextBrand) document.documentElement.style.setProperty("--solilu-brand", nextBrand);
     if (doc.title) document.title = doc.title;
+
+    // Revoke any preview Blob URLs before replacing DOM to prevent memory leaks
+    currentScope.querySelectorAll<HTMLElement>("[data-blob-url]").forEach((el) => {
+      const blobUrl = el.dataset.blobUrl;
+      if (blobUrl) {
+        URL.revokeObjectURL(blobUrl);
+        delete el.dataset.blobUrl;
+      }
+    });
 
     // Swap main settings scope
     currentScope.innerHTML = nextScope.innerHTML;
@@ -410,6 +421,9 @@ export function initAjaxNavForms(): void {
         if (mode === "replace") {
           const swapped = await refreshReplaceScopeInPlace(result.redirectUrl);
           if (swapped) {
+            if (submitter) {
+              setButtonLoading(submitter, false);
+            }
             window.dispatchEvent(
               new CustomEvent("solilu:ajax-form-settled", { detail: { form, ok: true } }),
             );

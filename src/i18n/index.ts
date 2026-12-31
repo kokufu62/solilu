@@ -37,11 +37,22 @@ export function defaultTimezoneForLocale(locale: SupportedLocale): string {
   return locale === "en" ? "UTC" : "Asia/Tokyo";
 }
 
+const validTimeZoneCache = new Map<string, boolean>();
+const dateFormatterCache = new Map<string, Intl.DateTimeFormat>();
+
 export function isValidTimeZone(tz: string): boolean {
+  const cached = validTimeZoneCache.get(tz);
+  if (cached !== undefined) return cached;
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    if (validTimeZoneCache.size < 512) {
+      validTimeZoneCache.set(tz, true);
+    }
     return true;
   } catch {
+    if (validTimeZoneCache.size < 512) {
+      validTimeZoneCache.set(tz, false);
+    }
     return false;
   }
 }
@@ -60,25 +71,33 @@ export function formatDateTimeForLocale(
   timezone = "Asia/Tokyo",
 ): string {
   const tz = normalizeTimezone(timezone, defaultTimezoneForLocale(locale));
-  if (locale === "en") {
-    return new Intl.DateTimeFormat("en-US", {
-      year: "numeric",
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-      timeZone: tz,
-    }).format(date);
+  const key = `${locale}|${tz}`;
+  let formatter = dateFormatterCache.get(key);
+  if (!formatter) {
+    formatter =
+      locale === "en"
+        ? new Intl.DateTimeFormat("en-US", {
+            year: "numeric",
+            month: "short",
+            day: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+            hour12: false,
+            timeZone: tz,
+          })
+        : new Intl.DateTimeFormat("ja-JP", {
+            year: "numeric",
+            month: "2-digit",
+            day: "2-digit",
+            hour: "2-digit",
+            minute: "2-digit",
+            timeZone: tz,
+          });
+    if (dateFormatterCache.size < 256) {
+      dateFormatterCache.set(key, formatter);
+    }
   }
-  return new Intl.DateTimeFormat("ja-JP", {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZone: tz,
-  }).format(date);
+  return formatter.format(date);
 }
 
 const DEFAULT_ABOUT_MD_JA = `## このサイトについて
@@ -174,7 +193,6 @@ export interface Messages {
 
   // Navigation & Legal
   timeline: string;
-  composeNav: string;
   adminNav: string;
   adminLoginNav: string;
   aboutNav: string;
@@ -383,6 +401,7 @@ export interface Messages {
   flashInvalidImage: string;
   flashInvalidMedia: string;
   flashPostEmpty: string;
+  flashPostFailed: string;
 }
 
 const JA_MESSAGES: Messages = {
@@ -404,7 +423,6 @@ const JA_MESSAGES: Messages = {
   contact: "連絡先",
 
   timeline: "タイムライン",
-  composeNav: "投稿",
   adminNav: "管理・設定",
   adminLoginNav: "運営者ログイン",
   aboutNav: "このサイトについて",
@@ -488,7 +506,7 @@ const JA_MESSAGES: Messages = {
   altPlaceholder: "画像や動画の説明を入力（任意）",
   visibilityAriaLabel: "公開範囲",
   visibilityPublic: "🌐 パブリック",
-  visibilityFollowers: "🔒 フォロワー",
+  visibilityFollowers: "🔒 フォロワー限定",
   publishButton: "投稿",
   updateButton: "更新",
   formatInsertPlaceholder: "装飾を挿入",
@@ -616,6 +634,7 @@ const JA_MESSAGES: Messages = {
   flashInvalidImage: "対応していない画像形式、またはサイズ上限（10MB）を超えています",
   flashInvalidMedia: "対応していないファイル形式、またはサイズ上限（画像 10MB / 動画 100MB）を超えています",
   flashPostEmpty: "本文または画像・動画を入力してください",
+  flashPostFailed: "投稿の保存に失敗しました。しばらくしてから再度お試しください",
 };
 
 const EN_MESSAGES: Messages = {
@@ -637,7 +656,6 @@ const EN_MESSAGES: Messages = {
   contact: "Contact",
 
   timeline: "Timeline",
-  composeNav: "Compose",
   adminNav: "Settings",
   adminLoginNav: "Admin Login",
   aboutNav: "About",
@@ -850,6 +868,7 @@ const EN_MESSAGES: Messages = {
   flashInvalidImage: "Unsupported image format or file exceeds 10 MB limit",
   flashInvalidMedia: "Unsupported media format or file exceeds size limit (10 MB image / 100 MB video)",
   flashPostEmpty: "Post must contain text or at least one image/video",
+  flashPostFailed: "Failed to publish post. Please try again",
 };
 
 export function getMessages(locale?: string | null): Messages {

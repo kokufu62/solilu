@@ -34,7 +34,6 @@ export interface AdminModalsApi {
 
 interface SoliluPublicWindow extends Window {
   __soliluAdminModals?: AdminModalsApi;
-  __soliluInitCollapsible?: (targets?: ParentNode | Element[]) => void;
 }
 
 const cm = getClientMessages();
@@ -234,7 +233,14 @@ function ensureAdminModalsLoaded(): Promise<AdminModalsApi | null> {
       existing.addEventListener("load", () => resolve(win.__soliluAdminModals ?? null), {
         once: true,
       });
-      existing.addEventListener("error", () => resolve(null), { once: true });
+      existing.addEventListener(
+        "error",
+        () => {
+          adminScriptLoadPromise = null;
+          resolve(null);
+        },
+        { once: true },
+      );
       return;
     }
 
@@ -268,6 +274,98 @@ if (
   }
 }
 
+function expandCollapsiblePost(container: HTMLElement): void {
+  container.dataset.collapsibleExpanded = "1";
+  container
+    .querySelector<HTMLElement>("[data-collapsible-body]")
+    ?.classList.remove("solilu-post-collapsed");
+  container.querySelector<HTMLElement>("[data-collapsible-fade]")?.classList.add("hidden");
+  const expandBtn = container.querySelector<HTMLButtonElement>("[data-collapsible-expand]");
+  if (expandBtn) {
+    expandBtn.setAttribute("aria-expanded", "true");
+    expandBtn.classList.add("hidden");
+    expandBtn.classList.remove("flex");
+  }
+}
+
+async function refreshTimelineCard(postId: string, tlList: HTMLElement): Promise<boolean> {
+  const existingCard = tlList.querySelector<HTMLElement>(
+    `article[data-post-id="${CSS.escape(postId)}"]`,
+  );
+  if (!existingCard) return false;
+  try {
+    const currentReturnTo = `${window.location.pathname}${window.location.search}`;
+    const cardUrl = `/api/posts/${encodeURIComponent(postId)}/card?returnTo=${encodeURIComponent(currentReturnTo)}`;
+    const res = await fetch(cardUrl, {
+      headers: { Accept: "application/json" },
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+    if (!res.ok) return false;
+    const data = (await res.json()) as { html?: string };
+    if (!data?.html || !existingCard.isConnected) return false;
+    const tpl = document.createElement("template");
+    tpl.innerHTML = data.html.trim();
+    const nextCard = tpl.content.firstElementChild;
+    if (!nextCard) return false;
+    if (nextCard instanceof HTMLElement && existingCard.dataset.tlAppended === "1") {
+      nextCard.dataset.tlAppended = "1";
+    }
+    existingCard.replaceWith(nextCard);
+    initCollapsiblePosts([nextCard]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function prependLatestHomePosts(
+  tlList: HTMLElement | null,
+  emptyBox: HTMLElement | null,
+): Promise<void> {
+  if ((!tlList && !emptyBox) || window.location.pathname !== "/" || window.location.search) {
+    return;
+  }
+  try {
+    const res = await fetch("/?partial=1", {
+      headers: { Accept: "application/json" },
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+    if (!res.ok) return;
+    const data = (await res.json()) as { html?: string };
+    if (!data.html) return;
+    const tpl = document.createElement("template");
+    tpl.innerHTML = data.html;
+    const fetchedCards = Array.from(tpl.content.children);
+    if (tlList) {
+      const existingIds = new Set(
+        Array.from(tlList.querySelectorAll<HTMLElement>("article[data-post-id]")).map(
+          (el) => el.dataset.postId ?? "",
+        ),
+      );
+      const newCards = fetchedCards.filter((el) => {
+        const id = el instanceof HTMLElement ? el.dataset.postId : "";
+        return Boolean(id && !existingIds.has(id));
+      });
+      if (newCards.length > 0) {
+        tlList.prepend(...newCards);
+        initCollapsiblePosts(newCards);
+      }
+    } else if (emptyBox && fetchedCards.length > 0) {
+      const newList = document.createElement("div");
+      newList.id = "solilu-timeline-list";
+      newList.className =
+        "solilu-air-card divide-y divide-green-100/80 border-x-0 border-t-0 bg-white sm:rounded-2xl sm:border";
+      newList.append(...fetchedCards);
+      emptyBox.replaceWith(newList);
+      initCollapsiblePosts(fetchedCards);
+    }
+  } catch {
+    // ignore refresh failure
+  }
+}
+
 // Handle in-place post deletion events dispatched by navigation.ts on timeline
 window.addEventListener("solilu:post-deleted", (event) => {
   const detail = (
@@ -293,31 +391,7 @@ window.addEventListener("solilu:post-deleted", (event) => {
         : null;
 
   if (refreshTargetId && tlList) {
-    const remainingCard = tlList.querySelector<HTMLElement>(
-      `article[data-post-id="${CSS.escape(refreshTargetId)}"]`,
-    );
-    if (remainingCard) {
-      void fetch(`/api/posts/${encodeURIComponent(refreshTargetId)}/card`, {
-        headers: { Accept: "application/json" },
-        credentials: "same-origin",
-        cache: "no-store",
-      })
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data: { html?: string } | null) => {
-          if (!data?.html) return;
-          const tpl = document.createElement("template");
-          tpl.innerHTML = data.html.trim();
-          const nextCard = tpl.content.firstElementChild;
-          if (nextCard) {
-            if (nextCard instanceof HTMLElement && remainingCard.dataset.tlAppended === "1") {
-              nextCard.dataset.tlAppended = "1";
-            }
-            remainingCard.replaceWith(nextCard);
-            initCollapsiblePosts([nextCard]);
-          }
-        })
-        .catch(() => {});
-    }
+    void refreshTimelineCard(refreshTargetId, tlList);
   }
 
   showToast(cm.toastPostDeleted);
@@ -329,34 +403,7 @@ window.addEventListener("solilu:post-updated", async (event) => {
   if (!detail?.postId) return;
 
   const tlList = document.getElementById("solilu-timeline-list");
-  const existingCard = tlList?.querySelector<HTMLElement>(
-    `article[data-post-id="${CSS.escape(detail.postId)}"]`,
-  );
-  if (existingCard) {
-    try {
-      const res = await fetch(`/api/posts/${encodeURIComponent(detail.postId)}/card`, {
-        headers: { Accept: "application/json" },
-        credentials: "same-origin",
-        cache: "no-store",
-      });
-      if (res.ok) {
-        const data = (await res.json()) as { html?: string };
-        if (data.html) {
-          const tpl = document.createElement("template");
-          tpl.innerHTML = data.html.trim();
-          const nextCard = tpl.content.firstElementChild;
-          if (nextCard) {
-            if (nextCard instanceof HTMLElement && existingCard.dataset.tlAppended === "1") {
-              nextCard.dataset.tlAppended = "1";
-            }
-            existingCard.replaceWith(nextCard);
-            initCollapsiblePosts([nextCard]);
-          }
-        }
-      }
-    } catch {
-      // ignore refresh failure; post is already saved
-    }
+  if (tlList && (await refreshTimelineCard(detail.postId, tlList))) {
     return;
   }
 
@@ -374,85 +421,20 @@ window.addEventListener("solilu:post-created", async (event) => {
   const detail = (event as CustomEvent<{ replyToId?: string | null }>).detail ?? {};
   const tlList = document.getElementById("solilu-timeline-list");
   const emptyBox = document.getElementById("solilu-timeline-empty");
+  const isUnfilteredHome = window.location.pathname === "/" && !window.location.search;
 
   // Refresh timeline top if viewing unfiltered home timeline
-  if ((tlList || emptyBox) && window.location.pathname === "/" && !window.location.search) {
-    try {
-      const res = await fetch("/?partial=1", {
-        headers: { Accept: "application/json" },
-        credentials: "same-origin",
-        cache: "no-store",
-      });
-      if (res.ok) {
-        const data = (await res.json()) as { html?: string };
-        if (data.html) {
-          const tpl = document.createElement("template");
-          tpl.innerHTML = data.html;
-          const fetchedCards = Array.from(tpl.content.children);
-          if (tlList) {
-            const existingIds = new Set(
-              Array.from(tlList.querySelectorAll<HTMLElement>("article[data-post-id]")).map(
-                (el) => el.dataset.postId ?? "",
-              ),
-            );
-            const newCards = fetchedCards.filter((el) => {
-              const id = el instanceof HTMLElement ? el.dataset.postId : "";
-              return Boolean(id && !existingIds.has(id));
-            });
-            if (newCards.length > 0) {
-              tlList.prepend(...newCards);
-              initCollapsiblePosts(newCards);
-            }
-          } else if (emptyBox && fetchedCards.length > 0) {
-            const newList = document.createElement("div");
-            newList.id = "solilu-timeline-list";
-            newList.className =
-              "solilu-air-card divide-y divide-green-100/80 border-x-0 border-t-0 bg-white sm:rounded-2xl sm:border";
-            newList.append(...fetchedCards);
-            emptyBox.replaceWith(newList);
-            initCollapsiblePosts(fetchedCards);
-          }
-        }
-      }
-    } catch {
-      // ignore
-    }
+  if (isUnfilteredHome) {
+    await prependLatestHomePosts(tlList, emptyBox);
   }
 
   // Also refresh parent post card on timeline so its thread reply counter appears/increments immediately
   if (detail.replyToId && tlList) {
-    const parentCard = tlList.querySelector<HTMLElement>(
-      `article[data-post-id="${CSS.escape(detail.replyToId)}"]`,
-    );
-    if (parentCard) {
-      try {
-        const res = await fetch(`/api/posts/${encodeURIComponent(detail.replyToId)}/card`, {
-          headers: { Accept: "application/json" },
-          credentials: "same-origin",
-          cache: "no-store",
-        });
-        if (res.ok) {
-          const data = (await res.json()) as { html?: string };
-          if (data.html) {
-            const tpl = document.createElement("template");
-            tpl.innerHTML = data.html.trim();
-            const nextCard = tpl.content.firstElementChild;
-            if (nextCard) {
-              if (nextCard instanceof HTMLElement && parentCard.dataset.tlAppended === "1") {
-                nextCard.dataset.tlAppended = "1";
-              }
-              parentCard.replaceWith(nextCard);
-              initCollapsiblePosts([nextCard]);
-            }
-          }
-        }
-      } catch {
-        // ignore
-      }
-    }
+    await refreshTimelineCard(detail.replyToId, tlList);
   }
 
-  if (!tlList) {
+  // Record creation when not on unfiltered home so returning to home timeline reflects the new post
+  if (!isUnfilteredHome) {
     markTimelinePostCreated(detail.replyToId);
   }
 
@@ -632,14 +614,7 @@ document.addEventListener("click", async (event) => {
   if (expandPostBtn) {
     const container = expandPostBtn.closest<HTMLElement>("[data-collapsible-post]");
     if (container) {
-      container.dataset.collapsibleExpanded = "1";
-      container
-        .querySelector<HTMLElement>("[data-collapsible-body]")
-        ?.classList.remove("solilu-post-collapsed");
-      container.querySelector<HTMLElement>("[data-collapsible-fade]")?.classList.add("hidden");
-      expandPostBtn.setAttribute("aria-expanded", "true");
-      expandPostBtn.classList.add("hidden");
-      expandPostBtn.classList.remove("flex");
+      expandCollapsiblePost(container);
     }
     return;
   }
@@ -804,11 +779,20 @@ if (clearDraftMatch?.[1]) {
   }
   try {
     const req = indexedDB.open("solilu-drafts", 1);
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains("drafts")) {
+        req.result.createObjectStore("drafts");
+      }
+    };
     req.onsuccess = () => {
       const db = req.result;
       if (db.objectStoreNames.contains("drafts")) {
         const tx = db.transaction("drafts", "readwrite");
         tx.objectStore("drafts").delete(keyToClear);
+        tx.oncomplete = () => db.close();
+        tx.onerror = () => db.close();
+      } else {
+        db.close();
       }
     };
   } catch {
@@ -816,18 +800,35 @@ if (clearDraftMatch?.[1]) {
   }
 }
 
-// Close non-lightbox dialogs when clicking their backdrop
+// Close non-lightbox dialogs only when both mousedown and click occur on the backdrop outside the dialog box
+// (prevents accidental close & unsaved edit loss when dragging text selection from inside to outside)
+let dialogBackdropPressTarget: HTMLDialogElement | null = null;
+const isOutsideDialogRect = (dlg: HTMLDialogElement, x: number, y: number): boolean => {
+  const rect = dlg.getBoundingClientRect();
+  return x < rect.left || x > rect.right || y < rect.top || y > rect.bottom;
+};
+
+document.addEventListener("mousedown", (event) => {
+  if (
+    event.target instanceof HTMLDialogElement &&
+    event.target.id !== "solilu-lightbox" &&
+    isOutsideDialogRect(event.target, event.clientX, event.clientY)
+  ) {
+    dialogBackdropPressTarget = event.target;
+  } else {
+    dialogBackdropPressTarget = null;
+  }
+});
+
 document.addEventListener("click", (event) => {
-  if (event.target instanceof HTMLDialogElement && event.target.id !== "solilu-lightbox") {
-    const rect = event.target.getBoundingClientRect();
-    const inside =
-      event.clientX >= rect.left &&
-      event.clientX <= rect.right &&
-      event.clientY >= rect.top &&
-      event.clientY <= rect.bottom;
-    if (!inside) {
-      event.target.close();
-    }
+  const pressedDialog = dialogBackdropPressTarget;
+  dialogBackdropPressTarget = null;
+  if (
+    pressedDialog &&
+    event.target === pressedDialog &&
+    isOutsideDialogRect(pressedDialog, event.clientX, event.clientY)
+  ) {
+    pressedDialog.close();
   }
 });
 
@@ -934,8 +935,6 @@ function initCollapsiblePosts(targets: ParentNode | Element[] = document): void 
   }
 }
 
-(window as SoliluPublicWindow).__soliluInitCollapsible = initCollapsiblePosts;
-
 // Cursor-based infinite scroll & back-navigation state restoration for timelines
 const timelineList = document.getElementById("solilu-timeline-list");
 const loadMoreWrap = document.getElementById("solilu-load-more-wrap");
@@ -1013,17 +1012,7 @@ if (timelineList) {
       if (expandedSet.has(postId)) {
         const container = article.querySelector<HTMLElement>("[data-collapsible-post]");
         if (container) {
-          container.dataset.collapsibleExpanded = "1";
-          container
-            .querySelector<HTMLElement>("[data-collapsible-body]")
-            ?.classList.remove("solilu-post-collapsed");
-          container.querySelector<HTMLElement>("[data-collapsible-fade]")?.classList.add("hidden");
-          const btn = container.querySelector<HTMLButtonElement>("[data-collapsible-expand]");
-          if (btn) {
-            btn.setAttribute("aria-expanded", "true");
-            btn.classList.add("hidden");
-            btn.classList.remove("flex");
-          }
+          expandCollapsiblePost(container);
         }
       }
     });
@@ -1039,32 +1028,13 @@ if (timelineList) {
       }
     }
 
+    if (mutations.created) {
+      void prependLatestHomePosts(timelineList, null);
+    }
+
     if (mutations.updatedIds.length > 0) {
       for (const postId of mutations.updatedIds) {
-        const card = timelineList.querySelector<HTMLElement>(
-          `article[data-post-id="${CSS.escape(postId)}"]`,
-        );
-        if (!card) continue;
-        void fetch(`/api/posts/${encodeURIComponent(postId)}/card`, {
-          headers: { Accept: "application/json" },
-          credentials: "same-origin",
-          cache: "no-store",
-        })
-          .then((res) => (res.ok ? res.json() : null))
-          .then((data: { html?: string } | null) => {
-            if (!data?.html) return;
-            const tpl = document.createElement("template");
-            tpl.innerHTML = data.html.trim();
-            const nextCard = tpl.content.firstElementChild;
-            if (nextCard && card.isConnected) {
-              if (nextCard instanceof HTMLElement && card.dataset.tlAppended === "1") {
-                nextCard.dataset.tlAppended = "1";
-              }
-              card.replaceWith(nextCard);
-              initCollapsiblePosts([nextCard]);
-            }
-          })
-          .catch(() => {});
+        void refreshTimelineCard(postId, timelineList);
       }
     }
   };

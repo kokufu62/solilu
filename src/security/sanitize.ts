@@ -128,10 +128,39 @@ export function renderMarkdownToSafeHtml(markdown: string, origin: string): stri
 }
 
 export function sanitizePlainText(input: string, maxLength = 500): string {
+  // Strip any HTML tags while decoding entities back to plain text so ActivityPub JSON-LD
+  // and Hono JSX do not double-escape '&', '<', or '>'.
   return sanitizeHtml(input, { allowedTags: [], allowedAttributes: {} })
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#(?:39|x27);/gi, "'")
+    .replace(/&amp;/g, "&")
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, maxLength);
+}
+
+export function sanitizeReturnTo(raw: string | undefined | null, fallback = "/"): string {
+  const trimmed = (raw ?? "").trim();
+  // Reject control characters (CR/LF/TAB/etc.) and backslashes to prevent open redirects & header errors
+  if (
+    !trimmed ||
+    !trimmed.startsWith("/") ||
+    trimmed.startsWith("//") ||
+    trimmed.includes("\\") ||
+    /[\x00-\x1f\x7f]/.test(trimmed)
+  ) {
+    return fallback;
+  }
+  try {
+    const parsed = new URL(trimmed, "https://solilu.invalid");
+    if (parsed.origin !== "https://solilu.invalid") return fallback;
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return fallback;
+  }
 }
 
 const PROFILE_URL_REGEX = /https?:\/\/[^\s<>"'`\u3000]+/gi;

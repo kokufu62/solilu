@@ -355,11 +355,12 @@ function mapChunkOffset(oldOffset: number, mappings: OffsetMapping[]): number {
       return next;
     }
   }
-  // Fallback: apply first mdat delta if offset points right at boundary
-  const first = mappings[0];
-  if (first) {
-    const next = oldOffset + first.delta;
-    if (next >= 0) return next;
+  // Only allow exact end-of-mdat boundary offsets (empty trailing sample tables)
+  for (const m of mappings) {
+    if (oldOffset === m.oldEnd) {
+      const next = oldOffset + m.delta;
+      if (next >= 0) return next;
+    }
   }
   throw new Error(`MP4 chunk offset ${oldOffset} falls outside all mdat boxes`);
 }
@@ -745,20 +746,101 @@ export async function sanitizeMp4Buffer(input: Uint8Array): Promise<SanitizedMp4
   };
 }
 
-function moovContainsMetadataBox(moovBytes: Uint8Array): boolean {
+function fullBoxHasNonZeroTimestamps(
+  bytes: Uint8Array,
+  box: Mp4BoxInfo,
+): boolean {
+  const payloadStart = box.offset + box.headerSize;
+  const payloadEnd = box.offset + box.size;
+  if (payloadEnd - payloadStart < 4) return false;
+  const version = bytes[payloadStart]!;
+  const tsStart = payloadStart + 4;
+  const tsLen = version === 1 ? 16 : 8; // creation_time + modification_time
+  if (tsStart + tsLen > payloadEnd) return false;
+  for (let i = 0; i < tsLen; i++) {
+    if (bytes[tsStart + i] !== 0) return true;
+  }
+  return false;
+}
+
+function moovContainsMetadataOrUnsanitizedContent(moovBytes: Uint8Array): boolean {
   const moovHeader = parseBoxHeaderFromBytes(moovBytes, 0, moovBytes.byteLength);
-  if (!moovHeader || moovHeader.type !== "moov") return false;
-  const stack: Array<{ start: number; end: number }> = [
-    { start: moovHeader.headerSize, end: moovHeader.size },
-  ];
-  const containerTypes = new Set(["trak", "mdia", "minf", "stbl"]);
-  while (stack.length > 0) {
-    const seg = stack.pop()!;
-    const children = listChildBoxes(moovBytes, seg.start, seg.end);
-    for (const c of children) {
-      if (METADATA_BOX_TYPES.has(c.type)) return true;
-      if (containerTypes.has(c.type)) {
-        stack.push({ start: c.offset + c.headerSize, end: c.offset + c.size });
+  if (!moovHeader || moovHeader.type !== "moov") return true;
+
+  const moovChildren = listChildBoxes(moovBytes, moovHeader.headerSize, moovHeader.size);
+  for (const mc of moovChildren) {
+    if (METADATA_BOX_TYPES.has(mc.type) || !ALLOWED_MOOV_CHILDREN.has(mc.type)) {
+      return true;
+    }
+    if (mc.type === "mvhd" && fullBoxHasNonZeroTimestamps(moovBytes, mc)) {
+      return true;
+    }
+    if (mc.type === "trak") {
+      const trakChildren = listChildBoxes(moovBytes, mc.offset + mc.headerSize, mc.offset + mc.size);
+      for (const tc of trakChildren) {
+        if (METADATA_BOX_TYPES.has(tc.type) || !ALLOWED_TRAK_CHILDREN.has(tc.type)) {
+          return true;
+        }
+        if (tc.type === "tkhd" && fullBoxHasNonZeroTimestamps(moovBytes, tc)) {
+          return true;
+        }
+        if (tc.type === "mdia") {
+          const mdiaChildren = listChildBoxes(
+            moovBytes,
+            tc.offset + tc.headerSize,
+            tc.offset + tc.size,
+          );
+          for (const mdc of mdiaChildren) {
+            if (METADATA_BOX_TYPES.has(mdc.type) || !ALLOWED_MDIA_CHILDREN.has(mdc.type)) {
+              return true;
+            }
+            if (mdc.type === "mdhd" && fullBoxHasNonZeroTimestamps(moovBytes, mdc)) {
+              return true;
+            }
+            if (mdc.type === "hdlr") {
+              const pStart = mdc.offset + mdc.headerSize;
+              const pEnd = mdc.offset + mdc.size;
+              if (pEnd - pStart < 12) return true;
+              const handlerType = readAscii(moovBytes, pStart + 8, 4);
+              // Reject non-AV tracks (e.g. GPS telemetry 'meta', timecode 'tmcd', subtitles)
+              if (handlerType !== "vide" && handlerType !== "soun") {
+                return true;
+              }
+              if (pEnd - pStart > 24) {
+                const nameBytes = moovBytes.subarray(pStart + 24, pEnd);
+                const nameStr = readAscii(nameBytes, 0, nameBytes.byteLength).replace(/\0+$/, "");
+                const expectedName = handlerType === "vide" ? "VideoHandler" : "SoundHandler";
+                if (nameStr !== "" && nameStr !== expectedName) {
+                  return true;
+                }
+              }
+            }
+            if (mdc.type === "minf") {
+              const minfChildren = listChildBoxes(
+                moovBytes,
+                mdc.offset + mdc.headerSize,
+                mdc.offset + mdc.size,
+              );
+              for (const mfc of minfChildren) {
+                if (METADATA_BOX_TYPES.has(mfc.type) || !ALLOWED_MINF_CHILDREN.has(mfc.type)) {
+                  return true;
+                }
+                if (mfc.type === "stbl") {
+                  const stblChildren = listChildBoxes(
+                    moovBytes,
+                    mfc.offset + mfc.headerSize,
+                    mfc.offset + mfc.size,
+                  );
+                  for (const sc of stblChildren) {
+                    if (METADATA_BOX_TYPES.has(sc.type) || !ALLOWED_STBL_CHILDREN.has(sc.type)) {
+                      return true;
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     }
   }
@@ -799,8 +881,11 @@ export async function inspectMp4RangeReader(
   validateFtyp(ftypBytes);
 
   const built = buildSanitizedMoov(rawMoovBytes, null);
-  const hasTopMetadata = topBoxes.some((b) => METADATA_BOX_TYPES.has(b.type));
-  const hasMoovMetadata = moovContainsMetadataBox(rawMoovBytes);
+  const allowedTopTypes = new Set(["ftyp", "moov", "mdat"]);
+  const hasTopMetadata = topBoxes.some(
+    (b) => METADATA_BOX_TYPES.has(b.type) || !allowedTopTypes.has(b.type),
+  );
+  const hasMoovMetadata = moovContainsMetadataOrUnsanitizedContent(rawMoovBytes);
 
   return {
     width: built.width,

@@ -107,7 +107,20 @@ export function isBlockedIp(ip: string): boolean {
     if ((g0 & 0xffc0) === 0xfec0) return true; // fec0::/10 Site-local (deprecated)
     if ((g0 & 0xff00) === 0xff00) return true; // ff00::/8 Multicast
     if (g0 === 0x2001 && g1 === 0x0db8) return true; // 2001:db8::/32 Documentation
+    if (g0 === 0x2001 && g1 === 0x0000) return true; // 2001::/32 Teredo tunneling
+    if (g0 === 0x2002) return true; // 2002::/16 6to4 (may embed private IPv4)
+    if (g0 === 0x0064 && g1 === 0xff9b && groups[2] === 0x0001) return true; // 64:ff9b:1::/48 local NAT64
     if (g0 === 0x0100 && g1 === 0x0000 && groups[2] === 0 && groups[3] === 0) return true; // Discard
+
+    // Deprecated IPv4-compatible IPv6 ::a.b.c.d (::/96)
+    const isV4Compat =
+      groups[0] === 0 &&
+      groups[1] === 0 &&
+      groups[2] === 0 &&
+      groups[3] === 0 &&
+      groups[4] === 0 &&
+      groups[5] === 0;
+    if (isV4Compat) return true;
 
     // IPv4-mapped ::ffff:a.b.c.d
     const isV4Mapped =
@@ -243,6 +256,28 @@ export function createSafeFetch(options: SafeFetchOptions = {}): typeof fetch {
       const isHttps = target.url.protocol === "https:";
       const mod = isHttps ? https : http;
 
+      let onAbort: (() => void) | null = null;
+      const cleanupAbort = () => {
+        if (onAbort && init?.signal) {
+          init.signal.removeEventListener("abort", onAbort);
+          onAbort = null;
+        }
+      };
+
+      const finishResolve = (result: {
+        status: number;
+        statusText: string;
+        headers: Headers;
+        body: Buffer;
+      }) => {
+        cleanupAbort();
+        resolve(result);
+      };
+      const finishReject = (err: unknown) => {
+        cleanupAbort();
+        reject(err);
+      };
+
       const req = mod.request(
         {
           protocol: target.url.protocol,
@@ -289,7 +324,7 @@ export function createSafeFetch(options: SafeFetchOptions = {}): typeof fetch {
                 respHeaders.set(k, v);
               }
             }
-            resolve({
+            finishResolve({
               status: res.statusCode ?? 500,
               statusText: res.statusMessage ?? "",
               headers: respHeaders,
@@ -297,25 +332,22 @@ export function createSafeFetch(options: SafeFetchOptions = {}): typeof fetch {
             });
           });
 
-          res.on("error", reject);
+          res.on("error", finishReject);
         },
       );
 
       req.on("timeout", () => {
         req.destroy(new DOMException("Request timed out", "TimeoutError"));
       });
-      req.on("error", reject);
+      req.on("error", finishReject);
 
       if (init?.signal) {
         if (init.signal.aborted) {
           req.destroy(new DOMException("Aborted", "AbortError"));
           return;
         }
-        init.signal.addEventListener(
-          "abort",
-          () => req.destroy(new DOMException("Aborted", "AbortError")),
-          { once: true },
-        );
+        onAbort = () => req.destroy(new DOMException("Aborted", "AbortError"));
+        init.signal.addEventListener("abort", onAbort, { once: true });
       }
 
       if (bodyBuf && bodyBuf.length > 0) {
@@ -383,11 +415,13 @@ export function createSafeFetch(options: SafeFetchOptions = {}): typeof fetch {
           headers.delete("content-length");
           headers.delete("content-type");
         }
-        // Strip Authorization / Signature headers on cross-origin redirect
+        // Strip sensitive headers on cross-origin redirect
         if (nextUrl.origin !== target.url.origin) {
           headers.delete("authorization");
           headers.delete("signature");
           headers.delete("signature-input");
+          headers.delete("cookie");
+          headers.delete("host");
         }
         currentUrl = nextUrl.href;
         continue;

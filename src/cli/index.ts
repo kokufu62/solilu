@@ -92,9 +92,14 @@ async function main() {
       const confirmOrigin = String(flags.get("confirm-origin") ?? "");
       const dryRun = flags.get("dry-run") === true;
       const forceSkipWait = flags.get("force-skip-wait") === true;
-      const waitMinutes = flags.has("wait-minutes")
-        ? Number(flags.get("wait-minutes"))
-        : 10;
+      const rawWait = flags.get("wait-minutes");
+      if (rawWait === true) {
+        throw new Error("--wait-minutes requires a non-negative number");
+      }
+      const waitMinutes = rawWait !== undefined ? Number(rawWait) : 10;
+      if (!Number.isFinite(waitMinutes) || waitMinutes < 0) {
+        throw new Error("--wait-minutes must be a non-negative finite number");
+      }
 
       const res = await runDecommission(dbCtx, config, {
         phase: phaseNum,

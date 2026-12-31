@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import {
   createExponentialBackoffPolicy,
   createFederation,
@@ -5,6 +6,8 @@ import {
   getAuthenticatedDocumentLoader,
   getDocumentLoader,
   SendActivityError,
+  type ActorKeyPair,
+  type Context,
   type DocumentLoader,
   type Federation,
   type MessageQueue,
@@ -42,6 +45,7 @@ import {
   postLikes,
   posts,
   siteSettings,
+  type ActorRow,
 } from "../db/schema.js";
 import { createCloudTasksQueueFromConfig } from "../queue/cloud-tasks.js";
 import { APP_USER_AGENT_SOFTWARE, APP_VERSION } from "../version.js";
@@ -61,6 +65,64 @@ import {
   getPostWithAttachments,
   listPublicPostsPage,
 } from "./posts.js";
+import { getDomainAndParents } from "./remote-follow.js";
+
+export interface OutboxDeliveryTracking {
+  inboxUrl: string | null;
+  failed: boolean;
+}
+
+const outboxDeliveryTracker = new AsyncLocalStorage<OutboxDeliveryTracking>();
+
+/**
+ * Tracks whether Fedify's onOutboxError or outboxPermanentFailureHandler fired during
+ * processQueuedTask(). Because Fedify catches delivery errors internally when
+ * nativeRetrial === false, callers MUST check tracking.failed before resetting failure counters.
+ */
+export async function runWithOutboxDeliveryTracking<T>(
+  inboxUrl: string | null,
+  fn: () => Promise<T>,
+): Promise<{ result: T; failed: boolean }> {
+  const store: OutboxDeliveryTracking = { inboxUrl, failed: false };
+  const result = await outboxDeliveryTracker.run(store, fn);
+  return { result, failed: store.failed };
+}
+
+function buildPersonFromActor(
+  ctx: Context<FederationContextData>,
+  config: AppConfig,
+  actorRow: ActorRow,
+  keys: ActorKeyPair[],
+): Person {
+  const actorUri = ctx.getActorUri(actorRow.username);
+  return new Person({
+    id: actorUri,
+    preferredUsername: actorRow.username,
+    name: actorRow.displayName,
+    summary: actorRow.summary,
+    url: new URL("/", config.APP_ORIGIN),
+    inbox: ctx.getInboxUri(actorRow.username),
+    outbox: ctx.getOutboxUri(actorRow.username),
+    endpoints: new Endpoints({
+      sharedInbox: ctx.getInboxUri(),
+    }),
+    followers: ctx.getFollowersUri(actorRow.username),
+    // Expose single RSA publicKey object for Misskey/Mastodon compatibility (Misskey rejects publicKey arrays),
+    // while exposing both RSA and Ed25519 keys via assertionMethods (Multikey / FEP-8b32 / RFC 9421).
+    publicKey: keys[0]?.cryptographicKey,
+    assertionMethods: keys.map((k) => k.multikey),
+    manuallyApprovesFollowers: actorRow.followPolicy !== "auto",
+    discoverable: actorRow.discoverable,
+    indexable: actorRow.indexable,
+    icon: actorRow.avatarUrl
+      ? new ApImage({ url: new URL(actorRow.avatarUrl), mediaType: "image/webp" })
+      : undefined,
+    image: actorRow.headerUrl
+      ? new ApImage({ url: new URL(actorRow.headerUrl), mediaType: "image/webp" })
+      : undefined,
+    published: Temporal.Instant.fromEpochMilliseconds(actorRow.createdAt.getTime()),
+  });
+}
 
 export interface FederationContextData {
   dbCtx: DatabaseContext;
@@ -73,15 +135,6 @@ export interface CreatedFederation {
   federation: AppFederation;
   queue: MessageQueue;
   localQueue?: LocalDevMessageQueue;
-}
-
-function getDomainAndParents(domain: string): string[] {
-  const parts = domain.toLowerCase().split(".").filter(Boolean);
-  const candidates: string[] = [];
-  for (let i = 0; i < parts.length; i++) {
-    candidates.push(parts.slice(i).join("."));
-  }
-  return candidates;
 }
 
 function extractLocalPostIdFromUri(objectId: URL | null, appOrigin: string): string | null {
@@ -112,6 +165,7 @@ export function createAppFederation(
 ): CreatedFederation {
   let localQueue: LocalDevMessageQueue | undefined;
   let queue: MessageQueue;
+  const keyPairCache = new Map<string, CryptoKeyPair[]>();
 
   if (options.queue) {
     queue = options.queue;
@@ -163,12 +217,18 @@ export function createAppFederation(
         config.ALLOW_PRIVATE_ADDRESS,
       ),
     onOutboxError: async (error, _activity) => {
-      // Extract the actual target inbox URL from SendActivityError / FetchError
+      const tracking = outboxDeliveryTracker.getStore();
+      if (tracking) {
+        tracking.failed = true;
+      }
+      // Extract the actual target inbox URL from SendActivityError / FetchError, or fall back to tracked task inbox
       let targetInbox: string | undefined;
       if (error instanceof SendActivityError) {
         targetInbox = error.inbox.href;
       } else if (error instanceof FetchError && error.url) {
         targetInbox = error.url.href;
+      } else if (tracking?.inboxUrl) {
+        targetInbox = tracking.inboxUrl;
       }
       if (targetInbox) {
         await recordDeliveryFailure(dbCtx, targetInbox).catch(() => {});
@@ -177,7 +237,11 @@ export function createAppFederation(
   });
 
   federation.setOutboxPermanentFailureHandler(async (_ctx, values) => {
-    const inboxUrl = values.inbox?.href;
+    const tracking = outboxDeliveryTracker.getStore();
+    if (tracking) {
+      tracking.failed = true;
+    }
+    const inboxUrl = values.inbox?.href ?? tracking?.inboxUrl;
     if (inboxUrl) {
       await recordPermanentDeliveryFailure(dbCtx, inboxUrl).catch(() => {});
     }
@@ -237,37 +301,14 @@ export function createAppFederation(
       // Phase 1 ("deleting") and "active" BOTH return 200 Person + public keys
       // so remote servers can verify Delete(Actor) HTTP signatures!
       const keys = await ctx.getActorKeyPairs(identifier);
-      const actorUri = ctx.getActorUri(identifier);
-
-      return new Person({
-        id: actorUri,
-        preferredUsername: actorRow.username,
-        name: actorRow.displayName,
-        summary: actorRow.summary,
-        url: new URL("/", config.APP_ORIGIN),
-        inbox: ctx.getInboxUri(identifier),
-        outbox: ctx.getOutboxUri(identifier),
-        endpoints: new Endpoints({
-          sharedInbox: ctx.getInboxUri(),
-        }),
-        followers: ctx.getFollowersUri(identifier),
-        // Expose single RSA publicKey object for Misskey/Mastodon compatibility (Misskey rejects publicKey arrays),
-        // while exposing both RSA and Ed25519 keys via assertionMethods (Multikey / FEP-8b32 / RFC 9421).
-        publicKey: keys[0]?.cryptographicKey,
-        assertionMethods: keys.map((k) => k.multikey),
-        manuallyApprovesFollowers: actorRow.followPolicy !== "auto",
-        discoverable: actorRow.discoverable,
-        indexable: actorRow.indexable,
-        icon: actorRow.avatarUrl
-          ? new ApImage({ url: new URL(actorRow.avatarUrl), mediaType: "image/webp" })
-          : undefined,
-        image: actorRow.headerUrl
-          ? new ApImage({ url: new URL(actorRow.headerUrl), mediaType: "image/webp" })
-          : undefined,
-        published: Temporal.Instant.fromEpochMilliseconds(actorRow.createdAt.getTime()),
-      });
+      return buildPersonFromActor(ctx, config, actorRow, keys);
     })
     .setKeyPairsDispatcher(async (_ctx, identifier) => {
+      const cached = keyPairCache.get(identifier);
+      if (cached && cached.length > 0) {
+        return cached;
+      }
+
       const [actorRow] = await dbCtx.db
         .select()
         .from(actor)
@@ -306,6 +347,9 @@ export function createAppFederation(
         );
         pairs.push(pair);
       }
+      if (pairs.length > 0) {
+        keyPairCache.set(identifier, pairs);
+      }
       return pairs;
     })
     .mapHandle(async (_ctx, username) => {
@@ -334,6 +378,8 @@ export function createAppFederation(
         cursor: cursor && cursor !== "first" ? cursor : undefined,
         sort: "desc",
         includeFollowersOnly: false,
+        includeThreadReplyCounts: false,
+        includeLikeCounts: false,
       });
 
       const parentIds = page.posts
@@ -800,32 +846,7 @@ export async function federateActorProfileUpdate(
   const actorUri = ctx.getActorUri(actorRow.username);
   const followersUri = ctx.getFollowersUri(actorRow.username);
   const keys = await ctx.getActorKeyPairs(actorRow.username);
-
-  const person = new Person({
-    id: actorUri,
-    preferredUsername: actorRow.username,
-    name: actorRow.displayName,
-    summary: actorRow.summary,
-    url: new URL("/", config.APP_ORIGIN),
-    inbox: ctx.getInboxUri(actorRow.username),
-    outbox: ctx.getOutboxUri(actorRow.username),
-    endpoints: new Endpoints({
-      sharedInbox: ctx.getInboxUri(),
-    }),
-    followers: followersUri,
-    publicKey: keys[0]?.cryptographicKey,
-    assertionMethods: keys.map((k) => k.multikey),
-    manuallyApprovesFollowers: actorRow.followPolicy !== "auto",
-    discoverable: actorRow.discoverable,
-    indexable: actorRow.indexable,
-    icon: actorRow.avatarUrl
-      ? new ApImage({ url: new URL(actorRow.avatarUrl), mediaType: "image/webp" })
-      : undefined,
-    image: actorRow.headerUrl
-      ? new ApImage({ url: new URL(actorRow.headerUrl), mediaType: "image/webp" })
-      : undefined,
-    published: Temporal.Instant.fromEpochMilliseconds(actorRow.createdAt.getTime()),
-  });
+  const person = buildPersonFromActor(ctx, config, actorRow, keys);
 
   const activity = new Update({
     id: new URL(`${actorUri.href}#update-${uuidv7()}`),
@@ -942,6 +963,9 @@ export async function approveFollowRequest(
   targetActorUri: string,
 ): Promise<boolean> {
   const approved = await dbCtx.db.transaction(async (tx) => {
+    const [actorRow] = await tx.select({ state: actor.state }).from(actor).limit(1);
+    if (!actorRow || actorRow.state !== "active") return null;
+
     const [req] = await tx
       .delete(followRequests)
       .where(eq(followRequests.actorUri, targetActorUri))

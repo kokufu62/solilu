@@ -55,11 +55,35 @@ async function main() {
     shuttingDown = true;
     logger.info("Shutting down solilu...");
     queueAbort.abort();
-    await new Promise<void>((resolve) => {
-      server.close(() => resolve());
-    });
-    await dbCtx.close();
-    process.exit(0);
+    const forceTimer = setTimeout(() => {
+      logger.error("Graceful shutdown timed out; forcing exit");
+      process.exit(1);
+    }, 8_000);
+    forceTimer.unref();
+
+    try {
+      const httpServer = server as unknown as {
+        close: (cb: () => void) => void;
+        closeIdleConnections?: () => void;
+      };
+      httpServer.closeIdleConnections?.();
+      await Promise.race([
+        new Promise<void>((resolve) => {
+          httpServer.close(() => resolve());
+        }),
+        new Promise<void>((resolve) => {
+          const t = setTimeout(resolve, 4_000);
+          t.unref();
+        }),
+      ]);
+      await dbCtx.close();
+      clearTimeout(forceTimer);
+      process.exit(0);
+    } catch (err) {
+      clearTimeout(forceTimer);
+      logger.error("Error during graceful shutdown: {error}", { error: err });
+      process.exit(1);
+    }
   };
 
   process.on("SIGINT", shutdown);

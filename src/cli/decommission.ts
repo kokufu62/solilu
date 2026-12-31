@@ -8,6 +8,7 @@ import {
   actorKeys,
   decommissionDeliveries,
   followers,
+  followRequests,
   type DecommissionDeliveryRow,
 } from "../db/schema.js";
 import { decryptSecret, importActorKeyPairFromPem } from "../security/crypto.js";
@@ -73,7 +74,8 @@ export async function runDecommission(
     throw new Error("No actor found in database.");
   }
 
-  const now = options.now ?? new Date();
+  const getNow = () => options.now ?? new Date();
+  const startNow = getNow();
   const dryRun = options.dryRun ?? false;
   const actorUri = `${config.APP_ORIGIN}/users/${actorRow.username}`;
 
@@ -100,7 +102,7 @@ export async function runDecommission(
     // 1. Transition actor to 'deleting' (keeps 200 Person & public keys alive for HTTP signature verification!)
     await dbCtx.db
       .update(actor)
-      .set({ state: "deleting", updatedAt: now })
+      .set({ state: "deleting", updatedAt: startNow })
       .where(eq(actor.id, actorRow.id));
 
     // 1b. Purge pending non-Delete jobs from Cloud Tasks queue (per SPEC.md Section 4)
@@ -111,12 +113,16 @@ export async function runDecommission(
       config.CLOUD_TASKS_QUEUE
     ) {
       const tasksClient = new CloudTasksClient();
-      const queuePath = tasksClient.queuePath(
-        config.GCP_PROJECT_ID,
-        config.GCP_LOCATION,
-        config.CLOUD_TASKS_QUEUE,
-      );
-      await tasksClient.purgeQueue({ name: queuePath });
+      try {
+        const queuePath = tasksClient.queuePath(
+          config.GCP_PROJECT_ID,
+          config.GCP_LOCATION,
+          config.CLOUD_TASKS_QUEUE,
+        );
+        await tasksClient.purgeQueue({ name: queuePath });
+      } finally {
+        await tasksClient.close().catch(() => {});
+      }
     }
 
     // 2. Seed decommission_deliveries tracking table
@@ -128,7 +134,7 @@ export async function runDecommission(
           status: "queued",
           attempts: 0,
           lastError: null,
-          updatedAt: now,
+          updatedAt: startNow,
         })
         .onConflictDoNothing();
     }
@@ -162,7 +168,7 @@ export async function runDecommission(
     // Match Fedify's published keyId convention (#main-key for index 0)
     const keyId = new URL(`${actorUri}#main-key`);
 
-    const payload = buildActorDeletePayload(actorUri, now);
+    const payload = buildActorDeletePayload(actorUri, startNow);
     const payloadJson = JSON.stringify(payload);
     const fetchImpl =
       options.fetchFn ??
@@ -178,7 +184,7 @@ export async function runDecommission(
 
       await dbCtx.db
         .update(decommissionDeliveries)
-        .set({ status: "in_flight", attempts: row.attempts + 1, updatedAt: now })
+        .set({ status: "in_flight", attempts: row.attempts + 1, updatedAt: getNow() })
         .where(eq(decommissionDeliveries.inboxUri, row.inboxUri));
 
       try {
@@ -207,7 +213,7 @@ export async function runDecommission(
         if (res.ok || res.status === 202) {
           await dbCtx.db
             .update(decommissionDeliveries)
-            .set({ status: "delivered", lastError: null, updatedAt: now })
+            .set({ status: "delivered", lastError: null, updatedAt: getNow() })
             .where(eq(decommissionDeliveries.inboxUri, row.inboxUri));
         } else if (res.status === 404 || res.status === 410) {
           await dbCtx.db
@@ -215,7 +221,7 @@ export async function runDecommission(
             .set({
               status: "permanent_failure",
               lastError: `HTTP ${res.status}`,
-              updatedAt: now,
+              updatedAt: getNow(),
             })
             .where(eq(decommissionDeliveries.inboxUri, row.inboxUri));
         } else {
@@ -225,7 +231,7 @@ export async function runDecommission(
             .set({
               status: nextStatus,
               lastError: `HTTP ${res.status}`,
-              updatedAt: now,
+              updatedAt: getNow(),
             })
             .where(eq(decommissionDeliveries.inboxUri, row.inboxUri));
         }
@@ -236,7 +242,7 @@ export async function runDecommission(
           .set({
             status: nextStatus,
             lastError: err instanceof Error ? err.message : String(err),
-            updatedAt: now,
+            updatedAt: getNow(),
           })
           .where(eq(decommissionDeliveries.inboxUri, row.inboxUri));
       }
@@ -269,9 +275,13 @@ export async function runDecommission(
   }
 
   const requiredWaitMinutes = options.waitMinutes ?? 10;
+  if (!Number.isFinite(requiredWaitMinutes) || requiredWaitMinutes < 0) {
+    throw new Error(`Invalid waitMinutes value: ${String(options.waitMinutes)}`);
+  }
+  const phase2Now = getNow();
   if (!options.forceSkipWait && deliveries.length > 0) {
     const latestUpdate = Math.max(...deliveries.map((d) => d.updatedAt.getTime()));
-    const elapsedMin = (now.getTime() - latestUpdate) / 60_000;
+    const elapsedMin = (phase2Now.getTime() - latestUpdate) / 60_000;
     if (elapsedMin < requiredWaitMinutes) {
       throw new Error(
         `Wait guard active: only ${elapsedMin.toFixed(1)} min elapsed since last Phase 1 delivery (minimum ${requiredWaitMinutes} min required so remote servers finish verifying public keys).`,
@@ -291,11 +301,14 @@ export async function runDecommission(
     };
   }
 
-  await dbCtx.db
-    .update(actor)
-    .set({ state: "tombstoned", updatedAt: now })
-    .where(eq(actor.id, actorRow.id));
-  await dbCtx.db.delete(followers);
+  await dbCtx.db.transaction(async (tx) => {
+    await tx
+      .update(actor)
+      .set({ state: "tombstoned", updatedAt: phase2Now })
+      .where(eq(actor.id, actorRow.id));
+    await tx.delete(followers);
+    await tx.delete(followRequests);
+  });
 
   return {
     phase: 2,

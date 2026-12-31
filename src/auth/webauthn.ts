@@ -54,25 +54,6 @@ export async function validateSetupToken(
   return rows.length > 0;
 }
 
-export async function consumeSetupToken(
-  dbCtx: DatabaseContext,
-  rawToken: string,
-): Promise<boolean> {
-  const tokenHash = hashToken(rawToken);
-  const updated = await dbCtx.db
-    .update(setupTokens)
-    .set({ usedAt: new Date() })
-    .where(
-      and(
-        eq(setupTokens.tokenHash, tokenHash),
-        isNull(setupTokens.usedAt),
-        gt(setupTokens.expiresAt, new Date()),
-      ),
-    )
-    .returning();
-  return updated.length > 0;
-}
-
 export async function startPasskeyRegistration(
   dbCtx: DatabaseContext,
   config: AppConfig,

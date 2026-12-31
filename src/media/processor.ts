@@ -45,19 +45,16 @@ export interface ProcessedVideo {
   height: number;
 }
 
-/**
- * Validates and re-encodes an uploaded image, stripping ALL EXIF, GPS, XMP, and IPTC metadata.
- * Applies EXIF orientation before stripping so portrait photos remain upright.
- */
-export async function processUploadedImage(
+async function validateUploadedImageBuffer(
   inputBuffer: Buffer,
+  label: "image" | "icon",
   declaredMimeType?: string,
-): Promise<ProcessedImage> {
+): Promise<void> {
   if (inputBuffer.length === 0) {
-    throw new Error("Uploaded image is empty");
+    throw new Error(`Uploaded ${label} is empty`);
   }
   if (inputBuffer.length > MAX_IMAGE_UPLOAD_BYTES) {
-    throw new Error(`Uploaded image exceeds maximum size of ${MAX_IMAGE_UPLOAD_BYTES} bytes`);
+    throw new Error(`Uploaded ${label} exceeds maximum size of ${MAX_IMAGE_UPLOAD_BYTES} bytes`);
   }
   if (declaredMimeType && !ALLOWED_IMAGE_MIME_TYPES.has(declaredMimeType.toLowerCase())) {
     throw new Error(`Unsupported image MIME type: ${declaredMimeType}`);
@@ -67,6 +64,17 @@ export async function processUploadedImage(
   if (!probe.format || !["jpeg", "png", "webp", "avif", "gif"].includes(probe.format)) {
     throw new Error(`Unsupported or unrecognized image format: ${probe.format ?? "unknown"}`);
   }
+}
+
+/**
+ * Validates and re-encodes an uploaded image, stripping ALL EXIF, GPS, XMP, and IPTC metadata.
+ * Applies EXIF orientation before stripping so portrait photos remain upright.
+ */
+export async function processUploadedImage(
+  inputBuffer: Buffer,
+  declaredMimeType?: string,
+): Promise<ProcessedImage> {
+  await validateUploadedImageBuffer(inputBuffer, "image", declaredMimeType);
 
   const pipeline = sharp(inputBuffer, { limitInputPixels: 40_000_000 })
     .rotate() // auto-orient based on EXIF before metadata is discarded
@@ -78,10 +86,11 @@ export async function processUploadedImage(
     });
 
   // Output without keepMetadata() / withMetadata() => strips all EXIF, GPS, ICC, XMP, IPTC
-  const outputBuffer = await pipeline.webp({ quality: 85 }).toBuffer();
-  const outMeta = await sharp(outputBuffer).metadata();
-  const width = outMeta.width ?? 1;
-  const height = outMeta.height ?? 1;
+  const { data: outputBuffer, info: outInfo } = await pipeline
+    .webp({ quality: 85 })
+    .toBuffer({ resolveWithObject: true });
+  const width = outInfo.width || 1;
+  const height = outInfo.height || 1;
 
   // Compute compact BlurHash from a small 32px thumbnail
   const thumb = await sharp(outputBuffer)
@@ -122,20 +131,7 @@ export async function processUploadedSiteIcon(
   declaredMimeType?: string,
   options: { fit?: "cover" | "contain" } = {},
 ): Promise<ProcessedSiteIcon> {
-  if (inputBuffer.length === 0) {
-    throw new Error("Uploaded icon is empty");
-  }
-  if (inputBuffer.length > MAX_IMAGE_UPLOAD_BYTES) {
-    throw new Error(`Uploaded icon exceeds maximum size of ${MAX_IMAGE_UPLOAD_BYTES} bytes`);
-  }
-  if (declaredMimeType && !ALLOWED_IMAGE_MIME_TYPES.has(declaredMimeType.toLowerCase())) {
-    throw new Error(`Unsupported image MIME type: ${declaredMimeType}`);
-  }
-
-  const probe = await sharp(inputBuffer, { limitInputPixels: 40_000_000 }).metadata();
-  if (!probe.format || !["jpeg", "png", "webp", "avif", "gif"].includes(probe.format)) {
-    throw new Error(`Unsupported or unrecognized image format: ${probe.format ?? "unknown"}`);
-  }
+  await validateUploadedImageBuffer(inputBuffer, "icon", declaredMimeType);
 
   const fit = options.fit ?? "cover";
   const resizeOpts =
