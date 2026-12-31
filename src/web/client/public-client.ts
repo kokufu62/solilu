@@ -10,6 +10,19 @@ import {
   initBackRefreshGuard,
   initSmartBackLinks,
 } from "./navigation.js";
+import {
+  captureTimelineSnapshotFromDom,
+  clearTimelineSnapshot,
+  closeMenusInElement,
+  computeAlignedScrollY,
+  consumeTimelineMutations,
+  evaluateTimelineRestore,
+  getNavigationType,
+  markTimelinePostCreated,
+  markTimelinePostMutated,
+  syncCsrfTokensInElement,
+  type TimelineSnapshot,
+} from "./timeline-state.js";
 import { showToast } from "./toast.js";
 
 export interface AdminModalsApi {
@@ -80,6 +93,18 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
     closeDrawer();
     closeAllPostMenus();
+  }
+});
+
+// Always clear cached timeline snapshot when signing out so followers-only posts never persist in sessionStorage
+let isSigningOut = false;
+document.addEventListener("submit", (event) => {
+  const form = event.target instanceof HTMLFormElement ? event.target : null;
+  if (!form) return;
+  const action = form.getAttribute("action") ?? "";
+  if (action === "/admin/logout") {
+    isSigningOut = true;
+    clearTimelineSnapshot();
   }
 });
 
@@ -284,6 +309,9 @@ window.addEventListener("solilu:post-deleted", (event) => {
           tpl.innerHTML = data.html.trim();
           const nextCard = tpl.content.firstElementChild;
           if (nextCard) {
+            if (nextCard instanceof HTMLElement && remainingCard.dataset.tlAppended === "1") {
+              nextCard.dataset.tlAppended = "1";
+            }
             remainingCard.replaceWith(nextCard);
             initCollapsiblePosts([nextCard]);
           }
@@ -318,6 +346,9 @@ window.addEventListener("solilu:post-updated", async (event) => {
           tpl.innerHTML = data.html.trim();
           const nextCard = tpl.content.firstElementChild;
           if (nextCard) {
+            if (nextCard instanceof HTMLElement && existingCard.dataset.tlAppended === "1") {
+              nextCard.dataset.tlAppended = "1";
+            }
             existingCard.replaceWith(nextCard);
             initCollapsiblePosts([nextCard]);
           }
@@ -328,6 +359,9 @@ window.addEventListener("solilu:post-updated", async (event) => {
     }
     return;
   }
+
+  // Record mutation so returning to a cached timeline refreshes this card
+  markTimelinePostMutated(detail.postId);
 
   // If currently on the thread detail page (/posts/:id), reload cleanly to reflect the updated post
   if (document.getElementById("solilu-thread-list")) {
@@ -404,6 +438,9 @@ window.addEventListener("solilu:post-created", async (event) => {
             tpl.innerHTML = data.html.trim();
             const nextCard = tpl.content.firstElementChild;
             if (nextCard) {
+              if (nextCard instanceof HTMLElement && parentCard.dataset.tlAppended === "1") {
+                nextCard.dataset.tlAppended = "1";
+              }
               parentCard.replaceWith(nextCard);
               initCollapsiblePosts([nextCard]);
             }
@@ -413,6 +450,10 @@ window.addEventListener("solilu:post-created", async (event) => {
         // ignore
       }
     }
+  }
+
+  if (!tlList) {
+    markTimelinePostCreated(detail.replyToId);
   }
 
   // Refresh thread page if replying while viewing /posts/:id
@@ -557,6 +598,9 @@ document.addEventListener("click", async (event) => {
             label.classList.toggle("hidden", nextCount <= 0);
           }
         });
+      if (!document.getElementById("solilu-timeline-list")) {
+        markTimelinePostMutated(postId);
+      }
     } catch {
       showToast(cm.networkError);
     } finally {
@@ -810,6 +854,11 @@ if (mobileHeader) {
   };
 
   window.addEventListener("scroll", updateHeaderPosition, { passive: true });
+  window.addEventListener("solilu:timeline-restored", () => {
+    lastScrollY = Math.max(0, window.scrollY);
+    hiddenOffset = 0;
+    mobileHeader.style.transform = "";
+  });
   window.addEventListener("resize", () => {
     const headerHeight = mobileHeader.offsetHeight;
     if (headerHeight === 0) {
@@ -887,8 +936,455 @@ function initCollapsiblePosts(targets: ParentNode | Element[] = document): void 
 
 (window as SoliluPublicWindow).__soliluInitCollapsible = initCollapsiblePosts;
 
-initCollapsiblePosts(document);
-document.fonts?.ready.then(() => initCollapsiblePosts(document));
+// Cursor-based infinite scroll & back-navigation state restoration for timelines
+const timelineList = document.getElementById("solilu-timeline-list");
+const loadMoreWrap = document.getElementById("solilu-load-more-wrap");
+const loadMoreBtn = document.getElementById("btn-load-more") as HTMLAnchorElement | null;
+
+if (timelineList) {
+  const initialServerCount = timelineList.querySelectorAll("article[data-post-id]").length;
+  const loadedCursors: string[] = [];
+  let isLoadingMore = false;
+  let observer: IntersectionObserver | null = null;
+  let lastClickedAnchor: { postId: string; topOffset: number; scrollY: number; ts: number } | null =
+    null;
+
+  const buildPageUrl = (baseUrl: string, cursor: string, partial: boolean): string => {
+    const url = new URL(baseUrl, window.location.origin);
+    url.searchParams.set("cursor", cursor);
+    if (partial) {
+      url.searchParams.set("partial", "1");
+    } else {
+      url.searchParams.delete("partial");
+    }
+    return `${url.pathname}${url.search}`;
+  };
+
+  const getExistingPostIds = (): Set<string> => {
+    const ids = new Set<string>();
+    timelineList.querySelectorAll<HTMLElement>("article[data-post-id]").forEach((el) => {
+      if (el.dataset.postId) ids.add(el.dataset.postId);
+    });
+    return ids;
+  };
+
+  const appendHtmlCards = (html: string, csrfToken: string): HTMLElement[] => {
+    if (!html) return [];
+    const existingIds = getExistingPostIds();
+    const tpl = document.createElement("template");
+    tpl.innerHTML = html;
+    const toAppend: HTMLElement[] = [];
+    for (const child of Array.from(tpl.content.children)) {
+      if (!(child instanceof HTMLElement)) continue;
+      const postId = child.dataset.postId;
+      if (postId && existingIds.has(postId)) continue;
+      if (postId) existingIds.add(postId);
+      child.dataset.tlAppended = "1";
+      closeMenusInElement(child);
+      if (csrfToken) {
+        syncCsrfTokensInElement(child, csrfToken);
+      }
+      toAppend.push(child);
+    }
+    if (toAppend.length > 0) {
+      timelineList.append(...toAppend);
+    }
+    return toAppend;
+  };
+
+  const applyPostExpansionStates = (snapshot: TimelineSnapshot): void => {
+    const expandedSet = new Set(snapshot.expandedPostIds);
+    const openCwSet = new Set(snapshot.openCwPostIds);
+    const closedCwSet = new Set(snapshot.closedCwPostIds);
+
+    timelineList.querySelectorAll<HTMLElement>("article[data-post-id]").forEach((article) => {
+      const postId = article.dataset.postId;
+      if (!postId) return;
+
+      const cwDetails = article.querySelector<HTMLDetailsElement>("details:not([data-post-menu])");
+      if (cwDetails) {
+        if (openCwSet.has(postId)) {
+          cwDetails.open = true;
+        } else if (closedCwSet.has(postId)) {
+          cwDetails.open = false;
+        }
+      }
+
+      if (expandedSet.has(postId)) {
+        const container = article.querySelector<HTMLElement>("[data-collapsible-post]");
+        if (container) {
+          container.dataset.collapsibleExpanded = "1";
+          container
+            .querySelector<HTMLElement>("[data-collapsible-body]")
+            ?.classList.remove("solilu-post-collapsed");
+          container.querySelector<HTMLElement>("[data-collapsible-fade]")?.classList.add("hidden");
+          const btn = container.querySelector<HTMLButtonElement>("[data-collapsible-expand]");
+          if (btn) {
+            btn.setAttribute("aria-expanded", "true");
+            btn.classList.add("hidden");
+            btn.classList.remove("flex");
+          }
+        }
+      }
+    });
+  };
+
+  const applyPendingMutations = (): void => {
+    const mutations = consumeTimelineMutations();
+    if (mutations.deletedIds.length > 0) {
+      for (const delId of mutations.deletedIds) {
+        timelineList
+          .querySelectorAll<HTMLElement>(`article[data-post-id="${CSS.escape(delId)}"]`)
+          .forEach((el) => el.remove());
+      }
+    }
+
+    if (mutations.updatedIds.length > 0) {
+      for (const postId of mutations.updatedIds) {
+        const card = timelineList.querySelector<HTMLElement>(
+          `article[data-post-id="${CSS.escape(postId)}"]`,
+        );
+        if (!card) continue;
+        void fetch(`/api/posts/${encodeURIComponent(postId)}/card`, {
+          headers: { Accept: "application/json" },
+          credentials: "same-origin",
+          cache: "no-store",
+        })
+          .then((res) => (res.ok ? res.json() : null))
+          .then((data: { html?: string } | null) => {
+            if (!data?.html) return;
+            const tpl = document.createElement("template");
+            tpl.innerHTML = data.html.trim();
+            const nextCard = tpl.content.firstElementChild;
+            if (nextCard && card.isConnected) {
+              if (nextCard instanceof HTMLElement && card.dataset.tlAppended === "1") {
+                nextCard.dataset.tlAppended = "1";
+              }
+              card.replaceWith(nextCard);
+              initCollapsiblePosts([nextCard]);
+            }
+          })
+          .catch(() => {});
+      }
+    }
+  };
+
+  const restoreScrollWithStabilizer = (snapshot: TimelineSnapshot): void => {
+    let cancelled = false;
+    const alignNow = () => {
+      if (cancelled) return;
+      if (snapshot.anchorPostId && snapshot.anchorTopOffset !== null) {
+        const anchorEl = timelineList.querySelector<HTMLElement>(
+          `article[data-post-id="${CSS.escape(snapshot.anchorPostId)}"]`,
+        );
+        if (anchorEl) {
+          const targetY = computeAlignedScrollY(
+            window.scrollY,
+            anchorEl.getBoundingClientRect().top,
+            snapshot.anchorTopOffset,
+          );
+          window.scrollTo({ top: targetY, behavior: "instant" as ScrollBehavior });
+          window.dispatchEvent(new CustomEvent("solilu:timeline-restored"));
+          return;
+        }
+      }
+      window.scrollTo({ top: snapshot.scrollY, behavior: "instant" as ScrollBehavior });
+      window.dispatchEvent(new CustomEvent("solilu:timeline-restored"));
+    };
+
+    const stopStabilizer = () => {
+      if (cancelled) return;
+      cancelled = true;
+      window.clearTimeout(timeoutId);
+      window.removeEventListener("wheel", stopStabilizer);
+      window.removeEventListener("touchstart", stopStabilizer);
+      window.removeEventListener("pointerdown", stopStabilizer);
+      window.removeEventListener("keydown", stopStabilizer);
+      timelineList.removeEventListener("load", onMediaLoad, true);
+      if ("scrollRestoration" in window.history) {
+        try {
+          window.history.scrollRestoration = "auto";
+        } catch {
+          // ignore
+        }
+      }
+    };
+
+    const onMediaLoad = (event: Event) => {
+      if (cancelled) return;
+      if (event.target instanceof HTMLImageElement) {
+        alignNow();
+      }
+    };
+
+    const timeoutId = window.setTimeout(stopStabilizer, 750);
+    window.addEventListener("wheel", stopStabilizer, { passive: true, once: true });
+    window.addEventListener("touchstart", stopStabilizer, { passive: true, once: true });
+    window.addEventListener("pointerdown", stopStabilizer, { passive: true, once: true });
+    window.addEventListener("keydown", stopStabilizer, { once: true });
+    timelineList.addEventListener("load", onMediaLoad, true);
+
+    alignNow();
+    window.requestAnimationFrame(() => {
+      alignNow();
+      window.requestAnimationFrame(alignNow);
+    });
+    document.fonts?.ready.then(() => {
+      if (!cancelled) {
+        initCollapsiblePosts(document);
+        alignNow();
+      }
+    });
+  };
+
+  const fetchCursorPage = async (
+    cursor: string,
+    baseUrl: string,
+  ): Promise<{ html: string; nextCursor: string | null } | null> => {
+    const res = await fetch(buildPageUrl(baseUrl, cursor, true), {
+      headers: { Accept: "application/json" },
+      credentials: "same-origin",
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { html?: string; nextCursor?: string | null };
+    return {
+      html: typeof data.html === "string" ? data.html : "",
+      nextCursor: typeof data.nextCursor === "string" && data.nextCursor ? data.nextCursor : null,
+    };
+  };
+
+  const updateLoadMoreControls = (nextCursor: string | null, baseUrl: string): void => {
+    if (!loadMoreWrap || !loadMoreBtn) return;
+    if (nextCursor) {
+      loadMoreWrap.dataset.nextCursor = nextCursor;
+      loadMoreBtn.href = buildPageUrl(baseUrl, nextCursor, false);
+      loadMoreBtn.textContent = cm.loadMore;
+      loadMoreBtn.removeAttribute("aria-busy");
+      loadMoreBtn.classList.remove("pointer-events-none", "opacity-70");
+    } else {
+      observer?.disconnect();
+      loadMoreWrap.remove();
+    }
+  };
+
+  const startInfiniteScrollObserver = (): void => {
+    if (!loadMoreWrap || !loadMoreBtn || !loadMoreWrap.isConnected) return;
+    if ("IntersectionObserver" in window) {
+      observer = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((e) => e.isIntersecting)) {
+            void loadNextPage();
+          }
+        },
+        { rootMargin: "300px 0px" },
+      );
+      observer.observe(loadMoreWrap);
+    }
+  };
+
+  const loadNextPage = async () => {
+    if (!loadMoreWrap || !loadMoreBtn || !loadMoreWrap.isConnected) return;
+    const cursor = loadMoreWrap.dataset.nextCursor;
+    const baseUrl = loadMoreWrap.dataset.baseUrl || window.location.pathname;
+    if (!cursor || isLoadingMore) return;
+
+    isLoadingMore = true;
+    loadMoreBtn.textContent = cm.loadingMore;
+    loadMoreBtn.setAttribute("aria-busy", "true");
+    loadMoreBtn.classList.add("pointer-events-none", "opacity-70");
+
+    try {
+      const page = await fetchCursorPage(cursor, baseUrl);
+      if (!page) throw new Error("Failed to load next page");
+
+      loadedCursors.push(cursor);
+      const csrfToken = timelineList.dataset.tlCsrf ?? "";
+      const appended = appendHtmlCards(page.html, csrfToken);
+      if (appended.length > 0) {
+        initCollapsiblePosts(appended);
+      }
+
+      updateLoadMoreControls(page.nextCursor, baseUrl);
+      if (page.nextCursor && observer && loadMoreWrap.isConnected) {
+        observer.unobserve(loadMoreWrap);
+        window.requestAnimationFrame(() => {
+          if (loadMoreWrap.isConnected) observer?.observe(loadMoreWrap);
+        });
+      }
+    } catch {
+      loadMoreBtn.textContent = cm.loadMore;
+      loadMoreBtn.removeAttribute("aria-busy");
+      loadMoreBtn.classList.remove("pointer-events-none", "opacity-70");
+    } finally {
+      isLoadingMore = false;
+    }
+  };
+
+  if (loadMoreBtn) {
+    loadMoreBtn.addEventListener("click", (event) => {
+      event.preventDefault();
+      void loadNextPage();
+    });
+  }
+
+  // Evaluate and restore saved timeline state BEFORE starting IntersectionObserver
+  const currentUrl = `${window.location.pathname}${window.location.search}`;
+  const isAdmin = Boolean(document.body.dataset.adminScriptUrl);
+  const settingsSig = timelineList.dataset.tlSettings ?? "";
+  const navType = getNavigationType();
+  const restoreEval = evaluateTimelineRestore({
+    currentUrl,
+    isAdmin,
+    settingsSig,
+    navType,
+  });
+
+  if (restoreEval.shouldClear) {
+    clearTimelineSnapshot();
+  }
+
+  if (restoreEval.shouldRestore && restoreEval.snapshot) {
+    const snap = restoreEval.snapshot;
+    const baseUrl = loadMoreWrap?.dataset.baseUrl || currentUrl;
+    const csrfToken = timelineList.dataset.tlCsrf ?? "";
+
+    if ("scrollRestoration" in window.history) {
+      try {
+        window.history.scrollRestoration = "manual";
+      } catch {
+        // ignore
+      }
+    }
+
+    if (snap.extraHtml) {
+      loadedCursors.push(...snap.loadedCursors);
+      appendHtmlCards(snap.extraHtml, csrfToken);
+      updateLoadMoreControls(snap.nextCursor, baseUrl);
+      applyPostExpansionStates(snap);
+      initCollapsiblePosts(document);
+      applyPendingMutations();
+      restoreScrollWithStabilizer(snap);
+      startInfiniteScrollObserver();
+    } else if (snap.loadedCursors.length > 0) {
+      // Compact fallback when HTML exceeded sessionStorage quota: replay saved cursors in order
+      initCollapsiblePosts(document);
+      void (async () => {
+        let lastNextCursor: string | null = loadMoreWrap?.dataset.nextCursor ?? null;
+        for (const cursor of snap.loadedCursors) {
+          try {
+            const page = await fetchCursorPage(cursor, baseUrl);
+            if (!page) break;
+            loadedCursors.push(cursor);
+            appendHtmlCards(page.html, csrfToken);
+            lastNextCursor = page.nextCursor;
+            if (!lastNextCursor) break;
+          } catch {
+            break;
+          }
+        }
+        updateLoadMoreControls(lastNextCursor, baseUrl);
+        applyPostExpansionStates(snap);
+        initCollapsiblePosts(document);
+        applyPendingMutations();
+        restoreScrollWithStabilizer(snap);
+        startInfiniteScrollObserver();
+      })();
+    } else {
+      // First-page-only restore (preserves exact anchor/scroll and CW/long-post expansion)
+      applyPostExpansionStates(snap);
+      initCollapsiblePosts(document);
+      applyPendingMutations();
+      restoreScrollWithStabilizer(snap);
+      startInfiniteScrollObserver();
+    }
+  } else {
+    initCollapsiblePosts(document);
+    document.fonts?.ready.then(() => initCollapsiblePosts(document));
+    startInfiniteScrollObserver();
+  }
+
+  // Save snapshot immediately when clicking a link inside a timeline post card (captures exact clicked post anchor)
+  timelineList.addEventListener("click", (event) => {
+    if (!isPlainLeftClick(event)) return;
+    const target = event.target as HTMLElement | null;
+    const link = target?.closest<HTMLAnchorElement>("a[href]");
+    if (!link) return;
+    if (link.target && link.target !== "_self") return;
+    if (
+      link.hasAttribute("data-open-compose-modal") ||
+      link.hasAttribute("data-open-compose-reply") ||
+      link.hasAttribute("data-open-edit-post")
+    ) {
+      return;
+    }
+    const article = link.closest<HTMLElement>("article[data-post-id]");
+    const postId = article?.dataset.postId;
+    if (!article || !postId) return;
+
+    const topOffset = Math.round(article.getBoundingClientRect().top);
+    lastClickedAnchor = {
+      postId,
+      topOffset,
+      scrollY: Math.max(0, Math.round(window.scrollY)),
+      ts: Date.now(),
+    };
+    captureTimelineSnapshotFromDom({
+      timelineList,
+      loadMoreWrap,
+      loadedCursors,
+      initialServerCount,
+      preferredAnchor: { postId, topOffset },
+    });
+  });
+
+  // Also capture snapshot on pagehide (covers browser navigation, sidebar links, etc.)
+  window.addEventListener("pagehide", () => {
+    if ("scrollRestoration" in window.history) {
+      try {
+        window.history.scrollRestoration = "auto";
+      } catch {
+        // ignore
+      }
+    }
+    if (isSigningOut) {
+      clearTimelineSnapshot();
+      return;
+    }
+    const now = Date.now();
+    const currentY = Math.max(0, Math.round(window.scrollY));
+    const useClickedAnchor =
+      lastClickedAnchor &&
+      now - lastClickedAnchor.ts < 1500 &&
+      Math.abs(currentY - lastClickedAnchor.scrollY) < 20;
+
+    captureTimelineSnapshotFromDom({
+      timelineList,
+      loadMoreWrap,
+      loadedCursors,
+      initialServerCount,
+      preferredAnchor: useClickedAnchor
+        ? { postId: lastClickedAnchor!.postId, topOffset: lastClickedAnchor!.topOffset }
+        : null,
+    });
+  });
+
+  // When restored from browser bfcache, apply any mutations made on /posts/:id (likes, edits, deletes)
+  window.addEventListener("pageshow", (event) => {
+    if (event.persisted) {
+      applyPendingMutations();
+      if ("scrollRestoration" in window.history) {
+        try {
+          window.history.scrollRestoration = "auto";
+        } catch {
+          // ignore
+        }
+      }
+    }
+  });
+} else {
+  initCollapsiblePosts(document);
+  document.fonts?.ready.then(() => initCollapsiblePosts(document));
+}
 
 let collapseResizeTimer: number | undefined;
 window.addEventListener("resize", () => {
@@ -907,94 +1403,6 @@ document.addEventListener(
   },
   true,
 );
-
-// Cursor-based infinite scroll for timeline (with click fallback on #btn-load-more)
-const timelineList = document.getElementById("solilu-timeline-list");
-const loadMoreWrap = document.getElementById("solilu-load-more-wrap");
-const loadMoreBtn = document.getElementById("btn-load-more") as HTMLAnchorElement | null;
-
-if (timelineList && loadMoreWrap && loadMoreBtn) {
-  let isLoadingMore = false;
-  let observer: IntersectionObserver | null = null;
-
-  const buildUrl = (baseUrl: string, cursor: string, partial: boolean): string => {
-    const url = new URL(baseUrl, window.location.origin);
-    url.searchParams.set("cursor", cursor);
-    if (partial) {
-      url.searchParams.set("partial", "1");
-    } else {
-      url.searchParams.delete("partial");
-    }
-    return `${url.pathname}${url.search}`;
-  };
-
-  const loadNextPage = async () => {
-    const cursor = loadMoreWrap.dataset.nextCursor;
-    const baseUrl = loadMoreWrap.dataset.baseUrl || window.location.pathname;
-    if (!cursor || isLoadingMore) return;
-
-    isLoadingMore = true;
-    loadMoreBtn.textContent = cm.loadingMore;
-    loadMoreBtn.setAttribute("aria-busy", "true");
-    loadMoreBtn.classList.add("pointer-events-none", "opacity-70");
-
-    try {
-      const res = await fetch(buildUrl(baseUrl, cursor, true), {
-        headers: { Accept: "application/json" },
-        credentials: "same-origin",
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as { html?: string; nextCursor?: string | null };
-
-      if (data.html) {
-        const tpl = document.createElement("template");
-        tpl.innerHTML = data.html;
-        const appendedElements = Array.from(tpl.content.children);
-        timelineList.append(tpl.content);
-        initCollapsiblePosts(appendedElements);
-      }
-
-      if (data.nextCursor) {
-        loadMoreWrap.dataset.nextCursor = data.nextCursor;
-        loadMoreBtn.href = buildUrl(baseUrl, data.nextCursor, false);
-        loadMoreBtn.textContent = cm.loadMore;
-        loadMoreBtn.removeAttribute("aria-busy");
-        loadMoreBtn.classList.remove("pointer-events-none", "opacity-70");
-        // Re-check intersection on tall viewports where sentinel stays visible after append
-        if (observer) {
-          observer.unobserve(loadMoreWrap);
-          window.requestAnimationFrame(() => observer?.observe(loadMoreWrap));
-        }
-      } else {
-        observer?.disconnect();
-        loadMoreWrap.remove();
-      }
-    } catch {
-      loadMoreBtn.textContent = cm.loadMore;
-      loadMoreBtn.removeAttribute("aria-busy");
-      loadMoreBtn.classList.remove("pointer-events-none", "opacity-70");
-    } finally {
-      isLoadingMore = false;
-    }
-  };
-
-  loadMoreBtn.addEventListener("click", (event) => {
-    event.preventDefault();
-    void loadNextPage();
-  });
-
-  if ("IntersectionObserver" in window) {
-    observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          void loadNextPage();
-        }
-      },
-      { rootMargin: "300px 0px" },
-    );
-    observer.observe(loadMoreWrap);
-  }
-}
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {

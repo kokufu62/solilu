@@ -59,6 +59,13 @@ export function TimelinePage({
   const hasSearchOrDate = Boolean(filter.q || filter.from || filter.to);
   const nextSort: "asc" | "desc" = filter.sort === "asc" ? "desc" : "asc";
   const toggleSortUrl = buildFilterUrl(basePath, filter, { sort: nextSort });
+  const timelineSettingsSig = [
+    settings.locale,
+    settings.mediaThumbnailSize,
+    settings.expandCwByDefault ? "1" : "0",
+    settings.showSensitiveWithoutCw ? "1" : "0",
+    settings.likeCountVisibility,
+  ].join("|");
 
   return (
     <Layout
@@ -148,6 +155,8 @@ export function TimelinePage({
         <>
           <div
             id="solilu-timeline-list"
+            data-tl-settings={timelineSettingsSig}
+            data-tl-csrf={isAdmin && csrfToken ? csrfToken : undefined}
             class="solilu-air-card divide-y divide-green-100/80 border-x-0 border-t-0 bg-white sm:rounded-2xl sm:border"
           >
             {actorRow &&
