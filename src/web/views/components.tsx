@@ -13,6 +13,7 @@ import {
   type SupportedLocale,
 } from "../../i18n/index.js";
 import { renderProfileSummaryHtml } from "../../security/sanitize.js";
+import { FormatInsertOptions } from "./composer-parts.js";
 
 export function formatDateTime(
   date: Date,
@@ -953,20 +954,7 @@ export function FloatingComposeModal({
                 title={t.formatInsertPlaceholder}
                 class="solilu-select h-8 max-w-[8.5rem] cursor-pointer rounded-full border border-transparent bg-transparent text-[11.5px] font-medium text-stone-600 transition hover:bg-green-100/70 focus:border-green-300 focus:bg-white focus:outline-none"
               >
-                <option value="" selected>
-                  {t.formatInsertPlaceholder}
-                </option>
-                <option value="bold">{t.formatBold}</option>
-                <option value="italic">{t.formatItalic}</option>
-                <option value="strike">{t.formatStrike}</option>
-                <option value="underline">{t.formatUnderline}</option>
-                <option value="ruby">{t.formatRuby}</option>
-                <option value="small">{t.formatSmall}</option>
-                <option value="sup">{t.formatSup}</option>
-                <option value="sub">{t.formatSub}</option>
-                <option value="quote">{t.formatQuote}</option>
-                <option value="code">{t.formatCode}</option>
-                <option value="hr">{t.formatHr}</option>
+                <FormatInsertOptions locale={settings.locale} />
               </select>
 
               <label

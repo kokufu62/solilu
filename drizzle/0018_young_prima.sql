@@ -1,0 +1,2 @@
+CREATE INDEX "posts_published_at_id_idx" ON "posts" USING btree ("published_at" DESC NULLS LAST,"id" DESC NULLS LAST);--> statement-breakpoint
+CREATE INDEX "posts_hashtags_gin_idx" ON "posts" USING gin ("hashtags");

@@ -1,5 +1,5 @@
 import { Temporal } from "temporal-polyfill";
-import { and, asc, count, desc, eq, gt, gte, inArray, isNull, lt, lte, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, gte, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 import type { Context } from "@fedify/fedify";
 import {
   Create,
@@ -467,12 +467,15 @@ export async function listPublicPostsPage(
   }
 
   const normalizedTag = options.tag?.trim().toLowerCase() ?? "";
+  if (normalizedTag) {
+    baseConditions.push(sql`${posts.hashtags} @> ${JSON.stringify([normalizedTag])}::jsonb`);
+  }
   const keywords = (options.query ?? "")
     .trim()
     .toLowerCase()
     .split(/[\s\u3000]+/)
     .filter(Boolean);
-  const needsJsFilter = Boolean(normalizedTag || keywords.length > 0);
+  const needsJsFilter = keywords.length > 0;
 
   const buildCursorCondition = (cur: { publishedAt: Date; id: string }) =>
     sortOrder === "asc"
@@ -520,7 +523,8 @@ export async function listPublicPostsPage(
     };
   }
 
-  // When filtering by hashtag or keyword, scan in SQL cursor batches until `limit + 1` matches are found.
+  // When filtering by keyword, scan in SQL cursor batches until `limit + 1` matches are found.
+  // (Hashtag filtering is already pushed into SQL `baseConditions` via JSONB `@>`.)
   // Defer like counts & thread reply counts until the final page slice (<= limit rows) to avoid N*4 batch queries.
   const collectedRows: PostRow[] = [];
   const matchedAttMap = new Map<string, PostAttachmentRow[]>();
@@ -542,71 +546,58 @@ export async function listPublicPostsPage(
 
     if (rows.length === 0) break;
 
-    const candidateRows = normalizedTag
-      ? rows.filter((r) => (r.hashtags ?? []).includes(normalizedTag))
-      : rows;
-
-    if (candidateRows.length > 0) {
-      if (keywords.length === 0) {
-        for (const r of candidateRows) {
-          collectedRows.push(r);
-          if (collectedRows.length > limit) break;
-        }
+    // First check text/CW/hashtags in-memory; only fetch altText for rows that did not already match all keywords
+    const needsAltCheck: PostRow[] = [];
+    const preMatchedIds = new Set<string>();
+    for (const r of rows) {
+      const textHaystack = [
+        r.contentMarkdown,
+        r.cwSummary ?? "",
+        ...(r.hashtags ?? []).map((t) => `#${t}`),
+      ]
+        .join("\n")
+        .toLowerCase();
+      if (keywords.every((kw) => textHaystack.includes(kw))) {
+        preMatchedIds.add(r.id);
       } else {
-        // First check text/CW/hashtags in-memory; only fetch altText for rows that did not already match all keywords
-        const needsAltCheck: PostRow[] = [];
-        const preMatchedIds = new Set<string>();
-        for (const r of candidateRows) {
-          const textHaystack = [
-            r.contentMarkdown,
-            r.cwSummary ?? "",
-            ...(r.hashtags ?? []).map((t) => `#${t}`),
-          ]
-            .join("\n")
-            .toLowerCase();
-          if (keywords.every((kw) => textHaystack.includes(kw))) {
-            preMatchedIds.add(r.id);
-          } else {
-            needsAltCheck.push(r);
-          }
-        }
+        needsAltCheck.push(r);
+      }
+    }
 
-        const altByPostId = new Map<string, PostAttachmentRow[]>();
-        if (needsAltCheck.length > 0) {
-          const altAtts = await dbCtx.db
-            .select()
-            .from(postAttachments)
-            .where(inArray(postAttachments.postId, needsAltCheck.map((r) => r.id)))
-            .orderBy(asc(postAttachments.sortOrder));
-          for (const att of altAtts) {
-            const list = altByPostId.get(att.postId) ?? [];
-            list.push(att);
-            altByPostId.set(att.postId, list);
-          }
-        }
+    const altByPostId = new Map<string, PostAttachmentRow[]>();
+    if (needsAltCheck.length > 0) {
+      const altAtts = await dbCtx.db
+        .select()
+        .from(postAttachments)
+        .where(inArray(postAttachments.postId, needsAltCheck.map((r) => r.id)))
+        .orderBy(asc(postAttachments.sortOrder));
+      for (const att of altAtts) {
+        const list = altByPostId.get(att.postId) ?? [];
+        list.push(att);
+        altByPostId.set(att.postId, list);
+      }
+    }
 
-        for (const r of candidateRows) {
-          if (preMatchedIds.has(r.id)) {
-            collectedRows.push(r);
-          } else {
-            const atts = altByPostId.get(r.id);
-            if (!atts || atts.length === 0) continue;
-            const fullHaystack = [
-              r.contentMarkdown,
-              r.cwSummary ?? "",
-              ...(r.hashtags ?? []).map((t) => `#${t}`),
-              ...atts.map((a) => a.altText),
-            ]
-              .join("\n")
-              .toLowerCase();
-            if (keywords.every((kw) => fullHaystack.includes(kw))) {
-              collectedRows.push(r);
-              matchedAttMap.set(r.id, atts);
-            }
-          }
-          if (collectedRows.length > limit) break;
+    for (const r of rows) {
+      if (preMatchedIds.has(r.id)) {
+        collectedRows.push(r);
+      } else {
+        const atts = altByPostId.get(r.id);
+        if (!atts || atts.length === 0) continue;
+        const fullHaystack = [
+          r.contentMarkdown,
+          r.cwSummary ?? "",
+          ...(r.hashtags ?? []).map((t) => `#${t}`),
+          ...atts.map((a) => a.altText),
+        ]
+          .join("\n")
+          .toLowerCase();
+        if (keywords.every((kw) => fullHaystack.includes(kw))) {
+          collectedRows.push(r);
+          matchedAttMap.set(r.id, atts);
         }
       }
+      if (collectedRows.length > limit) break;
     }
 
     if (collectedRows.length > limit || rows.length < batchSize) {
