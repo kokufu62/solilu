@@ -557,7 +557,7 @@ export function Layout({
         )}
 
         {/* Shared Follow Modal */}
-        {actorRow && origin && actorRow.followPolicy !== "closed" && (
+        {actorRow && origin && actorRow.state === "active" && actorRow.followPolicy !== "closed" && (
           <FollowModal actorRow={actorRow} origin={origin} locale={locale} />
         )}
 

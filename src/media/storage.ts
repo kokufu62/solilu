@@ -118,8 +118,13 @@ export class LocalMediaStorage implements MediaStorage {
       fh = await fs.open(resolved.fullPath, "r");
       const length = end - start;
       const buf = Buffer.alloc(length);
-      const { bytesRead } = await fh.read(buf, 0, length, start);
-      return buf.subarray(0, bytesRead);
+      let totalRead = 0;
+      while (totalRead < length) {
+        const { bytesRead } = await fh.read(buf, totalRead, length - totalRead, start + totalRead);
+        if (bytesRead <= 0) break;
+        totalRead += bytesRead;
+      }
+      return buf.subarray(0, totalRead);
     } catch {
       return null;
     } finally {

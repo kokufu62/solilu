@@ -1,16 +1,27 @@
-import type { Hono } from "hono";
+import type { Context, Hono } from "hono";
 import { listPublicPosts, type PostWithAttachments } from "../../ap/posts.js";
 import type { AppConfig } from "../../config.js";
 import type { DatabaseContext } from "../../db/index.js";
 import { actor, siteSettings } from "../../db/schema.js";
 
 function escapeXml(str: string): string {
+  // Strip XML 1.0 illegal control characters before escaping entities
   return str
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&apos;");
+}
+
+function buildFeedTitle(post: PostWithAttachments): string {
+  if (post.cwSummary) {
+    return `[CW: ${post.cwSummary}]`;
+  }
+  const firstLine = post.contentMarkdown.split("\n")[0] ?? "";
+  // Slice by Unicode code points so surrogate pairs (emoji, etc.) are never split mid-pair
+  return Array.from(firstLine).slice(0, 60).join("") || "Post";
 }
 
 function buildFeedEntryHtml(post: PostWithAttachments): string {
@@ -39,25 +50,44 @@ export function registerFeedRoutes(
   dbCtx: DatabaseContext,
   config: AppConfig,
 ): void {
-  const handleAtom = async (c: import("hono").Context) => {
-    const [settings] = await dbCtx.db.select().from(siteSettings).limit(1);
-    const [actorRow] = await dbCtx.db.select().from(actor).limit(1);
+  const loadFeedData = async () => {
+    const [[settings], [actorRow]] = await Promise.all([
+      dbCtx.db.select().from(siteSettings).limit(1),
+      dbCtx.db.select().from(actor).limit(1),
+    ]);
     if (actorRow?.state === "tombstoned") {
+      return { tombstoned: true as const };
+    }
+    const items = await listPublicPosts(dbCtx, {
+      limit: 30,
+      includeThreadReplyCounts: false,
+      includeLikeCounts: false,
+    });
+    return {
+      tombstoned: false as const,
+      settings,
+      actorRow,
+      items,
+      siteName: settings?.siteName || "solilu",
+    };
+  };
+
+  const handleAtom = async (c: Context) => {
+    const data = await loadFeedData();
+    if (data.tombstoned) {
       return c.text("Gone", 410);
     }
-    const items = await listPublicPosts(dbCtx, { limit: 30 });
-    const siteName = settings?.siteName || "solilu";
+    const { settings, actorRow, items, siteName } = data;
     const latestMs = items.reduce(
       (max, p) => Math.max(max, (p.updatedAt ?? p.publishedAt).getTime()),
       0,
     );
     const updated = latestMs > 0 ? new Date(latestMs).toISOString() : new Date().toISOString();
+    const selfPath = c.req.path === "/atom.xml" ? "/atom.xml" : "/feed.xml";
 
     const entries = items
       .map((post) => {
-        const title = post.cwSummary
-          ? `[CW: ${post.cwSummary}]`
-          : post.contentMarkdown.split("\n")[0]?.slice(0, 60) || "Post";
+        const title = buildFeedTitle(post);
         const postUrl = `${config.APP_ORIGIN}/posts/${post.id}`;
         const enclosures = post.attachments
           .map(
@@ -82,7 +112,7 @@ ${enclosures ? `${enclosures}\n` : ""}    <published>${post.publishedAt.toISOStr
   <id>${escapeXml(config.APP_ORIGIN)}/</id>
   <title>${escapeXml(siteName)}</title>
   <subtitle>${escapeXml(settings?.siteDescription || "")}</subtitle>
-  <link href="${escapeXml(config.APP_ORIGIN)}/feed.xml" rel="self" />
+  <link href="${escapeXml(config.APP_ORIGIN)}${selfPath}" rel="self" />
   <link href="${escapeXml(config.APP_ORIGIN)}/" />
   <updated>${updated}</updated>
   <author><name>${escapeXml(actorRow?.displayName || siteName)}</name></author>
@@ -98,19 +128,15 @@ ${entries}
   app.get("/atom.xml", handleAtom);
 
   app.get("/rss.xml", async (c) => {
-    const [settings] = await dbCtx.db.select().from(siteSettings).limit(1);
-    const [actorRow] = await dbCtx.db.select().from(actor).limit(1);
-    if (actorRow?.state === "tombstoned") {
+    const data = await loadFeedData();
+    if (data.tombstoned) {
       return c.text("Gone", 410);
     }
-    const items = await listPublicPosts(dbCtx, { limit: 30 });
-    const siteName = settings?.siteName || "solilu";
+    const { settings, items, siteName } = data;
 
     const rssItems = items
       .map((post) => {
-        const title = post.cwSummary
-          ? `[CW: ${post.cwSummary}]`
-          : post.contentMarkdown.split("\n")[0]?.slice(0, 60) || "Post";
+        const title = buildFeedTitle(post);
         const postUrl = `${config.APP_ORIGIN}/posts/${post.id}`;
         const firstAtt = post.attachments[0];
         const enclosureTag = firstAtt

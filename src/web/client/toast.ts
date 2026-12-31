@@ -1,7 +1,5 @@
 // Global lightweight toast notification helper shared across public & admin bundles.
 
-let toastTimer: number | undefined;
-
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 function createToastCheckIcon(): SVGSVGElement {
@@ -38,11 +36,15 @@ export function showToast(message: string, durationMs = 2400): void {
   label.textContent = trimmed;
   el.append(createToastCheckIcon(), label);
   el.classList.add("solilu-toast-show");
-  if (toastTimer !== undefined) {
-    window.clearTimeout(toastTimer);
+
+  // Store timer ID on the shared DOM element so public-client and admin-client bundles share one timer
+  const prevTimer = Number(el.dataset.soliluToastTimer);
+  if (Number.isFinite(prevTimer) && prevTimer > 0) {
+    window.clearTimeout(prevTimer);
   }
-  toastTimer = window.setTimeout(() => {
+  const timerId = window.setTimeout(() => {
     el?.classList.remove("solilu-toast-show");
-    toastTimer = undefined;
+    if (el) delete el.dataset.soliluToastTimer;
   }, durationMs);
+  el.dataset.soliluToastTimer = String(timerId);
 }

@@ -4,7 +4,12 @@ import { Readable } from "node:stream";
 import { inArray } from "drizzle-orm";
 import type { Context, Hono } from "hono";
 import { getUnreadFollowCount } from "../../ap/federation.js";
-import { getPostWithAttachments, getThreadForPost, listPublicPostsPage } from "../../ap/posts.js";
+import {
+  countThreadReplies,
+  getPostWithAttachments,
+  getThreadForPost,
+  listPublicPostsPage,
+} from "../../ap/posts.js";
 import {
   getDomainAndParents,
   parseRemoteFollowInput,
@@ -17,7 +22,7 @@ import { actor, blockedDomains, siteSettings, type SiteSettingsRow } from "../..
 import { getDefaultLegalMarkdown, getMessages } from "../../i18n/index.js";
 import type { MediaStorage } from "../../media/storage.js";
 import { hmacActorForLike } from "../../security/crypto.js";
-import { renderMarkdownToSafeHtml } from "../../security/sanitize.js";
+import { renderMarkdownToSafeHtml, sanitizeReturnTo } from "../../security/sanitize.js";
 import { PostCard } from "../views/components.js";
 import { LegalPage, ThreadPage, TimelinePage, TombstonePage } from "../views/public-pages.js";
 
@@ -209,8 +214,10 @@ export function registerPublicRoutes(
     if (!post || post.deletedAt || (!isAdmin && post.visibility !== "public")) {
       return c.json({ error: "Not found" }, 404);
     }
-    const thread = await getThreadForPost(dbCtx, postId, { includeFollowersOnly: isAdmin });
-    const threadReplyCount = !post.inReplyToPostId && thread.length > 1 ? thread.length - 1 : 0;
+    const threadReplyCount = !post.inReplyToPostId
+      ? await countThreadReplies(dbCtx, postId, { includeFollowersOnly: isAdmin })
+      : 0;
+    const cardReturnTo = sanitizeReturnTo(c.req.query("returnTo"), "/");
     const html = String(
       <PostCard
         key={post.id}
@@ -221,7 +228,7 @@ export function registerPublicRoutes(
         timezone={settings.timezone}
         isAdmin={isAdmin}
         csrfToken={session?.csrfToken}
-        returnTo="/"
+        returnTo={cardReturnTo}
         expandCwByDefault={settings.expandCwByDefault}
         showSensitiveWithoutCw={settings.showSensitiveWithoutCw}
         mediaThumbnailSize={settings.mediaThumbnailSize}
@@ -374,6 +381,10 @@ export function registerPublicRoutes(
   app.post("/follow/remote", async (c) => {
     c.header("Cache-Control", "no-store");
     const wantsJson = (c.req.header("accept") ?? "").toLowerCase().includes("application/json");
+    const originHeader = c.req.header("origin");
+    if (originHeader && originHeader !== config.APP_ORIGIN) {
+      return wantsJson ? c.json({ error: "Cross-origin request denied" }, 403) : c.text("Forbidden", 403);
+    }
     const [settings, [actorRow]] = await Promise.all([
       getOrDefaultSiteSettings(dbCtx),
       dbCtx.db.select().from(actor).limit(1),

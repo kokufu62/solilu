@@ -53,12 +53,18 @@ export function createApp(
   });
   const mediaStorage = options.mediaStorage ?? createMediaStorage(config);
 
-  // Baseline security headers
+  // Baseline security headers (preserve route-specific overrides such as no-referrer on /admin/setup)
   app.use("*", async (c, next) => {
     await next();
-    c.header("X-Content-Type-Options", "nosniff");
-    c.header("X-Frame-Options", "DENY");
-    c.header("Referrer-Policy", "strict-origin-when-cross-origin");
+    if (!c.res.headers.has("X-Content-Type-Options")) {
+      c.header("X-Content-Type-Options", "nosniff");
+    }
+    if (!c.res.headers.has("X-Frame-Options")) {
+      c.header("X-Frame-Options", "DENY");
+    }
+    if (!c.res.headers.has("Referrer-Policy")) {
+      c.header("Referrer-Policy", "strict-origin-when-cross-origin");
+    }
   });
 
   // Rate limiting & body size guards for Inbox and Auth endpoints

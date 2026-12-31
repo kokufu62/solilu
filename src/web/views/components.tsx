@@ -182,7 +182,7 @@ export function ProfileCard({
           </p>
         )}
 
-        {actorRow.followPolicy !== "closed" && (
+        {actorRow.state === "active" && actorRow.followPolicy !== "closed" && (
           <button
             type="button"
             data-open-dialog="solilu-follow-modal"
@@ -300,22 +300,15 @@ export function PostCard({
                 }`}
               >
                 {isVideo ? (
-                  <>
-                    <video
-                      src={att.posterUrl ? att.publicUrl : `${att.publicUrl}#t=0.001`}
-                      poster={att.posterUrl ?? undefined}
-                      controls
-                      playsinline
-                      preload="metadata"
-                      aria-label={att.altText || undefined}
-                      class={videoClass}
-                    />
-                    {att.altText && (
-                      <figcaption class="border-t border-green-100/80 px-2.5 py-1 text-[11px] text-stone-500">
-                        {att.altText}
-                      </figcaption>
-                    )}
-                  </>
+                  <video
+                    src={att.posterUrl ? att.publicUrl : `${att.publicUrl}#t=0.001`}
+                    poster={att.posterUrl ?? undefined}
+                    controls
+                    playsinline
+                    preload="metadata"
+                    aria-label={att.altText || undefined}
+                    class={videoClass}
+                  />
                 ) : (
                   <button
                     type="button"

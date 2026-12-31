@@ -147,21 +147,24 @@ export function buildNoteFromPost(
 export async function getPostWithAttachments(
   dbCtx: DatabaseContext,
   postId: string,
-  options: { viewerActorHash?: string | null } = {},
+  options: { viewerActorHash?: string | null; includeLikeCounts?: boolean } = {},
 ): Promise<PostWithAttachments | null> {
   const [post] = await dbCtx.db.select().from(posts).where(eq(posts.id, postId)).limit(1);
   if (!post) return null;
-  const [atts, [likeRow], [selfLikeRow]] = await Promise.all([
+  const includeLikeCounts = options.includeLikeCounts ?? true;
+  const [atts, likeRows, selfLikeRows] = await Promise.all([
     dbCtx.db
       .select()
       .from(postAttachments)
       .where(eq(postAttachments.postId, post.id))
       .orderBy(asc(postAttachments.sortOrder)),
-    dbCtx.db
-      .select({ value: count() })
-      .from(postLikes)
-      .where(eq(postLikes.postId, post.id)),
-    options.viewerActorHash
+    includeLikeCounts
+      ? dbCtx.db
+          .select({ value: count() })
+          .from(postLikes)
+          .where(eq(postLikes.postId, post.id))
+      : Promise.resolve([]),
+    includeLikeCounts && options.viewerActorHash
       ? dbCtx.db
           .select({ postId: postLikes.postId })
           .from(postLikes)
@@ -177,9 +180,28 @@ export async function getPostWithAttachments(
   return {
     ...post,
     attachments: atts,
-    likeCount: Number(likeRow?.value ?? 0),
-    likedByMe: Boolean(selfLikeRow),
+    likeCount: Number(likeRows[0]?.value ?? 0),
+    likedByMe: Boolean(selfLikeRows[0]),
   };
+}
+
+export async function countThreadReplies(
+  dbCtx: DatabaseContext,
+  rootPostId: string,
+  options: { includeFollowersOnly?: boolean } = {},
+): Promise<number> {
+  const conds = [
+    isNull(posts.deletedAt),
+    eq(posts.rootPostId, rootPostId),
+  ];
+  if (!options.includeFollowersOnly) {
+    conds.push(eq(posts.visibility, "public"));
+  }
+  const [row] = await dbCtx.db
+    .select({ value: count() })
+    .from(posts)
+    .where(and(...conds));
+  return Number(row?.value ?? 0);
 }
 
 /**
@@ -242,6 +264,8 @@ export interface ListPublicPostsOptions {
   timeZone?: string;
   sort?: "desc" | "asc";
   includeFollowersOnly?: boolean;
+  includeThreadReplyCounts?: boolean;
+  includeLikeCounts?: boolean;
   viewerActorHash?: string | null;
 }
 
@@ -303,39 +327,39 @@ export function parseDateBoundaryInTimeZone(
   }
 }
 
-export function parseJstDateBoundary(
-  dateStr: string | undefined,
-  endOfDay: boolean,
-): Date | null {
-  return parseDateBoundaryInTimeZone(dateStr, endOfDay, "Asia/Tokyo");
-}
-
 async function attachMediaToPosts(
   dbCtx: DatabaseContext,
   rows: PostRow[],
   options: {
     includeThreadReplyCounts?: boolean;
+    includeLikeCounts?: boolean;
     includeFollowersOnly?: boolean;
     viewerActorHash?: string | null;
+    preloadedAttachments?: Map<string, PostAttachmentRow[]>;
   } = {},
 ): Promise<PostWithAttachments[]> {
   if (rows.length === 0) return [];
   const ids = rows.map((r) => r.id);
+  const includeLikeCounts = options.includeLikeCounts ?? true;
   const [allAtts, likeCountRows, selfLikedRows] = await Promise.all([
-    dbCtx.db
-      .select()
-      .from(postAttachments)
-      .where(inArray(postAttachments.postId, ids))
-      .orderBy(asc(postAttachments.sortOrder)),
-    dbCtx.db
-      .select({
-        postId: postLikes.postId,
-        value: count(),
-      })
-      .from(postLikes)
-      .where(inArray(postLikes.postId, ids))
-      .groupBy(postLikes.postId),
-    options.viewerActorHash
+    options.preloadedAttachments
+      ? Promise.resolve([])
+      : dbCtx.db
+          .select()
+          .from(postAttachments)
+          .where(inArray(postAttachments.postId, ids))
+          .orderBy(asc(postAttachments.sortOrder)),
+    includeLikeCounts
+      ? dbCtx.db
+          .select({
+            postId: postLikes.postId,
+            value: count(),
+          })
+          .from(postLikes)
+          .where(inArray(postLikes.postId, ids))
+          .groupBy(postLikes.postId)
+      : Promise.resolve([]),
+    includeLikeCounts && options.viewerActorHash
       ? dbCtx.db
           .select({ postId: postLikes.postId })
           .from(postLikes)
@@ -348,11 +372,13 @@ async function attachMediaToPosts(
       : Promise.resolve([]),
   ]);
 
-  const attMap = new Map<string, PostAttachmentRow[]>();
-  for (const att of allAtts) {
-    const list = attMap.get(att.postId) ?? [];
-    list.push(att);
-    attMap.set(att.postId, list);
+  const attMap = options.preloadedAttachments ?? new Map<string, PostAttachmentRow[]>();
+  if (!options.preloadedAttachments) {
+    for (const att of allAtts) {
+      const list = attMap.get(att.postId) ?? [];
+      list.push(att);
+      attMap.set(att.postId, list);
+    }
   }
 
   const likeCountMap = new Map<string, number>();
@@ -482,7 +508,8 @@ export async function listPublicPostsPage(
     const hasMore = rows.length > limit;
     const pageRows = hasMore ? rows.slice(0, limit) : rows;
     const withAtts = await attachMediaToPosts(dbCtx, pageRows, {
-      includeThreadReplyCounts: true,
+      includeThreadReplyCounts: options.includeThreadReplyCounts ?? true,
+      includeLikeCounts: options.includeLikeCounts ?? true,
       includeFollowersOnly: Boolean(options.includeFollowersOnly),
       viewerActorHash: options.viewerActorHash,
     });
@@ -493,8 +520,10 @@ export async function listPublicPostsPage(
     };
   }
 
-  // When filtering by hashtag or keyword, scan in SQL cursor batches until `limit + 1` matches are found
-  const collected: PostWithAttachments[] = [];
+  // When filtering by hashtag or keyword, scan in SQL cursor batches until `limit + 1` matches are found.
+  // Defer like counts & thread reply counts until the final page slice (<= limit rows) to avoid N*4 batch queries.
+  const collectedRows: PostRow[] = [];
+  const matchedAttMap = new Map<string, PostAttachmentRow[]>();
   const batchSize = 200;
   const maxBatches = 100;
 
@@ -513,39 +542,74 @@ export async function listPublicPostsPage(
 
     if (rows.length === 0) break;
 
-    // Defer attachment query until after hashtag check to avoid fetching media for non-matching rows
     const candidateRows = normalizedTag
       ? rows.filter((r) => (r.hashtags ?? []).includes(normalizedTag))
       : rows;
-    const withAtts = await attachMediaToPosts(dbCtx, candidateRows, {
-      includeThreadReplyCounts: true,
-      includeFollowersOnly: Boolean(options.includeFollowersOnly),
-      viewerActorHash: options.viewerActorHash,
-    });
-    for (const p of withAtts) {
-      if (keywords.length > 0) {
-        const searchable = [
-          p.contentMarkdown,
-          p.cwSummary ?? "",
-          ...(p.hashtags ?? []).map((t) => `#${t}`),
-          ...p.attachments.map((a) => a.altText),
-        ]
-          .join("\n")
-          .toLowerCase();
-        let allMatch = true;
-        for (const kw of keywords) {
-          if (!searchable.includes(kw)) {
-            allMatch = false;
-            break;
+
+    if (candidateRows.length > 0) {
+      if (keywords.length === 0) {
+        for (const r of candidateRows) {
+          collectedRows.push(r);
+          if (collectedRows.length > limit) break;
+        }
+      } else {
+        // First check text/CW/hashtags in-memory; only fetch altText for rows that did not already match all keywords
+        const needsAltCheck: PostRow[] = [];
+        const preMatchedIds = new Set<string>();
+        for (const r of candidateRows) {
+          const textHaystack = [
+            r.contentMarkdown,
+            r.cwSummary ?? "",
+            ...(r.hashtags ?? []).map((t) => `#${t}`),
+          ]
+            .join("\n")
+            .toLowerCase();
+          if (keywords.every((kw) => textHaystack.includes(kw))) {
+            preMatchedIds.add(r.id);
+          } else {
+            needsAltCheck.push(r);
           }
         }
-        if (!allMatch) continue;
+
+        const altByPostId = new Map<string, PostAttachmentRow[]>();
+        if (needsAltCheck.length > 0) {
+          const altAtts = await dbCtx.db
+            .select()
+            .from(postAttachments)
+            .where(inArray(postAttachments.postId, needsAltCheck.map((r) => r.id)))
+            .orderBy(asc(postAttachments.sortOrder));
+          for (const att of altAtts) {
+            const list = altByPostId.get(att.postId) ?? [];
+            list.push(att);
+            altByPostId.set(att.postId, list);
+          }
+        }
+
+        for (const r of candidateRows) {
+          if (preMatchedIds.has(r.id)) {
+            collectedRows.push(r);
+          } else {
+            const atts = altByPostId.get(r.id);
+            if (!atts || atts.length === 0) continue;
+            const fullHaystack = [
+              r.contentMarkdown,
+              r.cwSummary ?? "",
+              ...(r.hashtags ?? []).map((t) => `#${t}`),
+              ...atts.map((a) => a.altText),
+            ]
+              .join("\n")
+              .toLowerCase();
+            if (keywords.every((kw) => fullHaystack.includes(kw))) {
+              collectedRows.push(r);
+              matchedAttMap.set(r.id, atts);
+            }
+          }
+          if (collectedRows.length > limit) break;
+        }
       }
-      collected.push(p);
-      if (collected.length > limit) break;
     }
 
-    if (collected.length > limit || rows.length < batchSize) {
+    if (collectedRows.length > limit || rows.length < batchSize) {
       break;
     }
 
@@ -553,9 +617,32 @@ export async function listPublicPostsPage(
     cursor = { publishedAt: lastScanned.publishedAt, id: lastScanned.id };
   }
 
-  const hasMore = collected.length > limit;
-  const pagePosts = hasMore ? collected.slice(0, limit) : collected;
-  const last = pagePosts[pagePosts.length - 1];
+  const hasMore = collectedRows.length > limit;
+  const pageRows = hasMore ? collectedRows.slice(0, limit) : collectedRows;
+
+  // Fetch attachments only for matched page rows not already loaded during altText checks
+  const missingAttIds = pageRows.map((r) => r.id).filter((id) => !matchedAttMap.has(id));
+  if (missingAttIds.length > 0) {
+    const missingAtts = await dbCtx.db
+      .select()
+      .from(postAttachments)
+      .where(inArray(postAttachments.postId, missingAttIds))
+      .orderBy(asc(postAttachments.sortOrder));
+    for (const att of missingAtts) {
+      const list = matchedAttMap.get(att.postId) ?? [];
+      list.push(att);
+      matchedAttMap.set(att.postId, list);
+    }
+  }
+
+  const pagePosts = await attachMediaToPosts(dbCtx, pageRows, {
+    includeThreadReplyCounts: options.includeThreadReplyCounts ?? true,
+    includeLikeCounts: options.includeLikeCounts ?? true,
+    includeFollowersOnly: Boolean(options.includeFollowersOnly),
+    viewerActorHash: options.viewerActorHash,
+    preloadedAttachments: matchedAttMap,
+  });
+  const last = pageRows[pageRows.length - 1];
   return {
     posts: pagePosts,
     nextCursor: hasMore && last ? encodePostCursor(last) : null,
@@ -1022,11 +1109,21 @@ export async function deleteAndFederatePost(
   }
 
   const deletedAt = new Date();
-  await dbCtx.db.transaction(async (tx) => {
-    await tx.update(posts).set({ deletedAt }).where(eq(posts.id, postId));
+  const actuallyDeleted = await dbCtx.db.transaction(async (tx) => {
+    const updated = await tx
+      .update(posts)
+      .set({ deletedAt })
+      .where(and(eq(posts.id, postId), isNull(posts.deletedAt)))
+      .returning({ id: posts.id });
+    if (updated.length === 0) return false;
     await tx.delete(postAttachments).where(eq(postAttachments.postId, postId));
     await tx.delete(postLikes).where(eq(postLikes.postId, postId));
+    return true;
   });
+
+  if (!actuallyDeleted) {
+    return;
+  }
 
   if (mediaStorage && existing.attachments.length > 0) {
     const keysToDelete: string[] = [];

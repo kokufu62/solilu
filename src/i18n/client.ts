@@ -23,7 +23,6 @@ export interface ClientMessages {
   previewEmpty: string;
   previewOffline: string;
   previewError: string;
-  copied: string;
   remoteFollowOffline: string;
   remoteFollowRateLimited: string;
   remoteFollowErrorGeneric: string;
@@ -72,7 +71,6 @@ const JA_CLIENT: ClientMessages = {
   previewEmpty: "本文を入力するとここに表示プレビューが出ます",
   previewOffline: "オフラインのためプレビューを表示できません",
   previewError: "プレビューの取得に失敗しました",
-  copied: "コピーしました",
   remoteFollowOffline: "オフラインのためリモートフォローを利用できません",
   remoteFollowRateLimited: "リクエストが多すぎます。少し待ってから再度お試しください",
   remoteFollowErrorGeneric: "リモートフォロー先の取得に失敗しました",
@@ -123,7 +121,6 @@ const EN_CLIENT: ClientMessages = {
   previewEmpty: "Type something above to see a live preview",
   previewOffline: "Preview is unavailable while offline",
   previewError: "Failed to render preview",
-  copied: "Copied",
   remoteFollowOffline: "Remote follow is unavailable while offline",
   remoteFollowRateLimited: "Too many requests. Please wait a moment and try again",
   remoteFollowErrorGeneric: "Failed to resolve remote follow destination",

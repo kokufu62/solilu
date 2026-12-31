@@ -289,6 +289,32 @@ describe("Navigation, history-clean AJAX POSTs, and performance optimizations", 
     expect(unauthAdmin.status).toBe(302);
     expect(unauthAdmin.headers.get("location")).toBe("/admin/login");
 
+    // /admin/setup preserves Referrer-Policy: no-referrer (not overwritten by baseline security headers)
+    const setupRes = await instance.app.request("https://nav.solilu.example/admin/setup?token=test");
+    expect(setupRes.status).toBe(200);
+    expect(setupRes.headers.get("referrer-policy")).toBe("no-referrer");
+
+    // POST /follow/remote rejects cross-origin requests with 403
+    const crossOriginFollow = await instance.app.request("https://nav.solilu.example/follow/remote", {
+      method: "POST",
+      headers: {
+        Origin: "https://evil.example",
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify({ account: "alice@mastodon.example" }),
+    });
+    expect(crossOriginFollow.status).toBe(403);
+
+    // /api/posts/:id/card honors sanitized ?returnTo= query and rejects external URLs
+    const cardRes = await instance.app.request(
+      `https://nav.solilu.example/api/posts/${parent.id}/card?returnTo=${encodeURIComponent("/tags/memo")}`,
+      { headers: { Cookie: cookieHeader } },
+    );
+    expect(cardRes.status).toBe(200);
+    const cardJson = (await cardRes.json()) as { html: string };
+    expect(cardJson.html).toContain('value="/tags/memo"');
+
     // Service Worker uses Cache-First for immutable ?v= assets while still excluding /admin
     const swRes = await instance.app.request("https://nav.solilu.example/sw.js");
     expect(swRes.status).toBe(200);

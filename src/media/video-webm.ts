@@ -15,6 +15,8 @@ const VIDEO_ID = 0xe0;
 const PIXEL_WIDTH_ID = 0xb0;
 const PIXEL_HEIGHT_ID = 0xba;
 const TAGS_ID = 0x1254c367;
+const ATTACHMENTS_ID = 0x1941a469;
+const CHAPTERS_ID = 0x1043a770;
 const CLUSTER_ID = 0x1f43b675;
 
 const INFO_METADATA_IDS = new Set([
@@ -22,7 +24,15 @@ const INFO_METADATA_IDS = new Set([
   0x4d80, // MuxingApp
   0x5741, // WritingApp
   0x4461, // DateUTC
+  0x73a4, // SegmentUID
+  0x7384, // SegmentFilename
+  0x3cb923, // PrevUID
+  0x3c83ab, // PrevFilename
+  0x3eb923, // NextUID
+  0x3e83bb, // NextFilename
 ]);
+
+const SEGMENT_METADATA_IDS = new Set([TAGS_ID, ATTACHMENTS_ID, CHAPTERS_ID]);
 
 export interface SanitizedWebmResult {
   data: Uint8Array;
@@ -262,7 +272,11 @@ export function sanitizeWebmBuffer(input: Uint8Array): SanitizedWebmResult {
         }
         trPos = entry.end;
       }
-    } else if (elem.id === TAGS_ID) {
+    } else if (SEGMENT_METADATA_IDS.has(elem.id)) {
+      if (elem.isUnknownSize) {
+        // Never overwrite an unknown-size element to EOF, as that would corrupt subsequent Clusters
+        throw new Error("Unsupported WebM: metadata element with unknown size");
+      }
       overwriteWithEbmlVoid(out, elem.start, elem.end - elem.start);
       hasMetadataStripped = true;
     } else if (elem.id === CLUSTER_ID && elem.isUnknownSize) {
@@ -287,9 +301,14 @@ export function sanitizeWebmBuffer(input: Uint8Array): SanitizedWebmResult {
 }
 
 /**
- * Validates WebM header + Tracks from a leading byte prefix (for verifying direct GCS uploads).
+ * Validates WebM header + Tracks + absence of metadata from a leading byte prefix
+ * (for verifying direct GCS uploads).
  */
-export function inspectWebmPrefix(prefix: Uint8Array): { width: number; height: number } {
+export function inspectWebmPrefix(prefix: Uint8Array): {
+  width: number;
+  height: number;
+  hasMetadata: boolean;
+} {
   if (prefix.byteLength < 16) {
     throw new Error("Invalid WebM: file is too small");
   }
@@ -323,6 +342,7 @@ export function inspectWebmPrefix(prefix: Uint8Array): { width: number; height: 
   let segPos = header.end + segmentId.length + segmentSize.length;
   let width = 0;
   let height = 0;
+  let hasMetadata = false;
 
   while (segPos < prefix.byteLength) {
     let elem: ElementSlice | null;
@@ -334,7 +354,19 @@ export function inspectWebmPrefix(prefix: Uint8Array): { width: number; height: 
     }
     if (!elem) break;
     if (elem.id === CLUSTER_ID) break;
-    if (elem.id === TRACKS_ID) {
+    if (SEGMENT_METADATA_IDS.has(elem.id)) {
+      hasMetadata = true;
+    } else if (elem.id === INFO_ID) {
+      let infoPos = elem.dataStart;
+      while (infoPos < elem.end) {
+        const sub = parseElement(prefix, infoPos, elem.end);
+        if (!sub) break;
+        if (INFO_METADATA_IDS.has(sub.id)) {
+          hasMetadata = true;
+        }
+        infoPos = sub.end;
+      }
+    } else if (elem.id === TRACKS_ID) {
       let trPos = elem.dataStart;
       while (trPos < elem.end) {
         const entry = parseElement(prefix, trPos, elem.end);
@@ -349,6 +381,8 @@ export function inspectWebmPrefix(prefix: Uint8Array): { width: number; height: 
             if (!field) break;
             if (field.id === TRACK_TYPE_ID) {
               trackType = readUintValue(prefix, field.dataStart, field.end - field.dataStart);
+            } else if (field.id === TRACK_NAME_ID) {
+              hasMetadata = true;
             } else if (field.id === VIDEO_ID) {
               let vPos = field.dataStart;
               while (vPos < field.end) {
@@ -364,7 +398,7 @@ export function inspectWebmPrefix(prefix: Uint8Array): { width: number; height: 
             }
             ePos = field.end;
           }
-          if (trackType === 1 && trackW > 0 && trackH > 0) {
+          if (trackType === 1 && trackW > 0 && trackH > 0 && (width === 0 || height === 0)) {
             width = trackW;
             height = trackH;
           }
@@ -379,5 +413,5 @@ export function inspectWebmPrefix(prefix: Uint8Array): { width: number; height: 
   if (width <= 0 || height <= 0) {
     throw new Error("Invalid WebM: no valid video track found in prefix");
   }
-  return { width, height };
+  return { width, height, hasMetadata };
 }

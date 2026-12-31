@@ -39,23 +39,28 @@ export async function createDatabase(databaseUrl: string): Promise<DatabaseConte
       }
     }
     const client = new PGlite(dataDir);
-    await client.waitReady;
-    const db = drizzlePglite(client, { schema });
-    const kv = new PgliteKvStore(client);
-    await kv.initialize();
+    try {
+      await client.waitReady;
+      const db = drizzlePglite(client, { schema });
+      const kv = new PgliteKvStore(client);
+      await kv.initialize();
 
-    return {
-      driver: "pglite",
-      // PgliteDatabase and NodePgDatabase share identical query APIs for PostgreSQL dialect
-      db: db as unknown as NodePgDatabase<typeof schema>,
-      kv,
-      async migrate(migrationsFolder = path.resolve(process.cwd(), "drizzle")) {
-        await migratePglite(db, { migrationsFolder });
-      },
-      async close() {
-        await client.close();
-      },
-    };
+      return {
+        driver: "pglite",
+        // PgliteDatabase and NodePgDatabase share identical query APIs for PostgreSQL dialect
+        db: db as unknown as NodePgDatabase<typeof schema>,
+        kv,
+        async migrate(migrationsFolder = path.resolve(process.cwd(), "drizzle")) {
+          await migratePglite(db, { migrationsFolder });
+        },
+        async close() {
+          await client.close();
+        },
+      };
+    } catch (err) {
+      await client.close().catch(() => {});
+      throw err;
+    }
   }
 
   const pool = new pg.Pool({
@@ -72,9 +77,16 @@ export async function createDatabase(databaseUrl: string): Promise<DatabaseConte
   const sqlClient = postgres(databaseUrl, {
     max: 5,
     prepare: false,
+    idle_timeout: 30,
+    connect_timeout: 10,
   });
   const kv = new PostgresKvStore(sqlClient);
-  await kv.initialize();
+  try {
+    await kv.initialize();
+  } catch (err) {
+    await Promise.allSettled([sqlClient.end({ timeout: 5 }), pool.end()]);
+    throw err;
+  }
 
   return {
     driver: "pg",
@@ -84,8 +96,7 @@ export async function createDatabase(databaseUrl: string): Promise<DatabaseConte
       await migratePg(db, { migrationsFolder });
     },
     async close() {
-      await sqlClient.end({ timeout: 5 });
-      await pool.end();
+      await Promise.allSettled([sqlClient.end({ timeout: 5 }), pool.end()]);
     },
   };
 }

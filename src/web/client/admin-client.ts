@@ -11,7 +11,7 @@ import {
   stripFlashQueryParam,
   submitFormAjax,
 } from "./navigation.js";
-import { clearTimelineSnapshot } from "./timeline-state.js";
+import { clearTimelineSnapshot, markTimelinePostCreated } from "./timeline-state.js";
 import { showToast } from "./toast.js";
 
 const cm = getClientMessages();
@@ -450,6 +450,16 @@ function initAdminUnsavedBar(): () => void {
           syncBarUi();
           return;
         }
+        // Session expired during multi-form save: redirect to login immediately instead of marking forms saved
+        try {
+          const dest = new URL(res.redirectUrl, window.location.origin);
+          if (dest.origin === window.location.origin && dest.pathname === "/admin/login") {
+            window.location.replace(dest.href);
+            return;
+          }
+        } catch {
+          // ignore malformed redirect URL
+        }
         const entry = tracked.find((t) => t.form === form);
         if (entry) {
           form.querySelectorAll<HTMLInputElement>('input[type="file"]').forEach((fi) => {
@@ -502,17 +512,36 @@ interface ComposerDraft {
   updatedAt: number;
 }
 
+let draftDbPromise: Promise<IDBDatabase> | null = null;
+
 function openDraftDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+  if (draftDbPromise) {
+    return draftDbPromise;
+  }
+  draftDbPromise = new Promise<IDBDatabase>((resolve, reject) => {
     const req = indexedDB.open(DRAFT_DB_NAME, 1);
     req.onupgradeneeded = () => {
       if (!req.result.objectStoreNames.contains(DRAFT_STORE)) {
         req.result.createObjectStore(DRAFT_STORE);
       }
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onversionchange = () => {
+        db.close();
+        draftDbPromise = null;
+      };
+      db.onclose = () => {
+        draftDbPromise = null;
+      };
+      resolve(db);
+    };
+    req.onerror = () => {
+      draftDbPromise = null;
+      reject(req.error);
+    };
   });
+  return draftDbPromise;
 }
 
 const draftKeyEpoch = new Map<string, number>();
@@ -1113,7 +1142,7 @@ function createCompactMediaTile(options: {
   altBtn.title = hasAlt ? `${cm.editAlt}: ${options.alt}` : cm.editAlt;
   altBtn.textContent = hasAlt ? "✓ ALT" : "ALT";
   altBtn.className = hasAlt
-    ? "absolute bottom-1 left-1 z-10 cursor-pointer rounded-md bg-green-600/90 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white shadow-xs transition hover:bg-green-700"
+    ? "absolute bottom-1 left-1 z-10 cursor-pointer rounded-md bg-green-600/90 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white shadow-xs transition hover:bg-green-500"
     : "absolute bottom-1 left-1 z-10 cursor-pointer rounded-md bg-stone-950/65 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white/90 shadow-xs transition hover:bg-stone-900/85";
   altBtn.addEventListener("click", () => {
     if (options.disabled()) return;
@@ -1475,9 +1504,9 @@ if (imageInput && addImagesBtn && previewList) {
           uploadedTokens.push({ token, alt: item.alt });
         }
 
-        // Attach encrypted video tokens and strip raw video files from <input type="file">
+        // Always synchronize <input type="file"> (omitting already-uploaded videos) before form submit
+        syncFileInput(true);
         if (videoItems.length > 0) {
-          syncFileInput(true);
           for (const uploaded of uploadedTokens) {
             const tokenInput = document.createElement("input");
             tokenInput.type = "hidden";
@@ -1540,6 +1569,7 @@ if (imageInput && addImagesBtn && previewList) {
         await clearDraft(draftKey);
         const secureAttr = window.location.protocol === "https:" ? "; Secure" : "";
         document.cookie = `solilu_clear_draft=; Path=/; Max-Age=0; SameSite=Lax${secureAttr}`;
+        markTimelinePostCreated(replyInput?.value || null);
         navigateAfterSubmit(targetUrl.href, { allowBack: true });
       } catch (err) {
         isUploadingVideos = false;
@@ -2466,8 +2496,8 @@ function initUnifiedFloatingComposer(): {
         }
       }
 
+      syncFileInput(true);
       if (videoItems.length > 0) {
-        syncFileInput(true);
         for (const u of uploadedTokens) {
           const tIn = document.createElement("input");
           tIn.type = "hidden";
@@ -2493,7 +2523,16 @@ function initUnifiedFloatingComposer(): {
         const clearMatch = document.cookie.match(/(?:^|;\s*)solilu_clear_draft=([^;]+)/);
         const publishConfirmed = Boolean(clearMatch);
         if (!publishConfirmed) {
-          const target = new URL(result.redirectUrl, window.location.origin);
+          let target: URL;
+          try {
+            target = new URL(result.redirectUrl, window.location.origin);
+          } catch {
+            target = new URL("/", window.location.origin);
+          }
+          if (target.origin !== window.location.origin) {
+            window.location.replace("/");
+            return;
+          }
           const msg = target.searchParams.get("msg");
           if (msg) throw new Error(msg);
           window.location.replace(target.href);
