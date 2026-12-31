@@ -6,7 +6,7 @@
 
 ## 1. アプリのアップデート（再デプロイ）
 
-最新のコードを取得し、必要に応じて DB マイグレーションを適用してから Cloud Run へ再デプロイします。
+最新のコードを取得してテストを通過させたあと、コンテナを再ビルドして Cloud Run へ再デプロイします。
 
 ```bash
 export GCP_PROJECT_ID="solilu-your-unique-id"
@@ -17,11 +17,7 @@ git pull --ff-only origin main
 pnpm install --frozen-lockfile
 pnpm run typecheck && pnpm run test
 
-# 2. 新しいマイグレーション（drizzle/*.sql）がある場合は本番 DB へ適用
-DATABASE_URL="$(gcloud secrets versions access latest --secret=solilu-database-url --project="${GCP_PROJECT_ID}")" \
-  pnpm run db:migrate
-
-# 3. コンテナ再ビルド＆Cloud Run へデプロイ
+# 2. コンテナ再ビルド＆Cloud Run へデプロイ
 IMAGE="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/solilu/solilu:latest"
 gcloud builds submit --tag "${IMAGE}" --project="${GCP_PROJECT_ID}" .
 gcloud run deploy solilu \
@@ -30,23 +26,31 @@ gcloud run deploy solilu \
   --project="${GCP_PROJECT_ID}"
 ```
 
-環境変数や GCS CORS 設定も含めて全体を同期し直したい場合は、[`infra/deploy-gcp.sh`](../infra/deploy-gcp.sh) を再実行しても安全です（冪等に設計されています）。
+- **DB マイグレーション**: サーバー起動時に `dbCtx.migrate()` で新しい Drizzle マイグレーション（`drizzle/*.sql`）が自動適用されます。本番デプロイ前に手動で適用・確認したい場合は、以下を先に実行できます：
+  ```bash
+  DATABASE_URL="$(gcloud secrets versions access latest --secret=solilu-database-url --project="${GCP_PROJECT_ID}")" \
+    pnpm run db:migrate
+  ```
+- **静的アセットキャッシュ**: CSS・クライアント JS・アイコンの `?v=<hash>` および `/sw.js` の `CACHE_VERSION` は実ファイル内容から自動計算されるため、手動のバージョン更新は不要です。
+- 環境変数や GCS CORS 設定も含めて全体を同期し直したい場合は、`infra/deploy-gcp.sh` を再実行しても安全です（冪等に設計されています）。
 
 ---
 
 ## 2. ログ・配信キューの確認
 
-### Cloud Run ログの確認
+### Cloud Run ログの確認（構造化 JSON ログ）
+
+本番環境（`NODE_ENV=production` または Cloud Run 環境変数 `K_SERVICE` 設定時）では、LogTape が Cloud Logging 互換の**単一行構造化 JSON ログ**を出力します。Cloud Run 側のリクエストログと重複する Fedify の HTTP ログや、リモート削除済みアクター（404 / 410）による過剰な ERROR ノイズは自動的に抑制・ダウングレードされます（`LOG_FORMAT=text` / `json` で明示切替も可能）。
 
 ```bash
-# 直近のログ一覧
+# 直近のアプリログ（構造化 JSON）を確認
 gcloud logging read \
-  'resource.type="cloud_run_revision" AND resource.labels.service_name="solilu"' \
+  'resource.type="cloud_run_revision" AND resource.labels.service_name="solilu" AND jsonPayload.category:*' \
   --project="${GCP_PROJECT_ID}" \
   --limit=50 \
-  --format="table(timestamp,severity,httpRequest.status,httpRequest.requestMethod,httpRequest.requestUrl,textPayload)"
+  --format="table(timestamp,severity,jsonPayload.category,jsonPayload.message)"
 
-# エラー・警告のみ抽出
+# エラー・警告・5xx レスポンスのみ抽出
 gcloud logging read \
   'resource.type="cloud_run_revision" AND resource.labels.service_name="solilu" AND (severity>=ERROR OR httpRequest.status>=500)' \
   --project="${GCP_PROJECT_ID}" \
@@ -64,7 +68,9 @@ gcloud tasks list \
   --project="${GCP_PROJECT_ID}"
 ```
 
-通常時（配送完了後）は `Listed 0 items.` になります。連続して 7 日間配送に失敗したリモートサーバーはサーキットブレーカーにより自動的に停止扱い（`is_dead = true`）となり、無駄なリトライを抑止します。
+- 通常時（配送完了後）は `Listed 0 items.` になります。
+- 70 KiB を超える長文投稿などの配信ペイロードは、Cloud Tasks の 100 KB 制限を回避するため自動的に Fedify KV ストア（PostgreSQL）へオフロードされて参照 ID のみで配送されます（TTL 7 日）。
+- 連続して 7 日間配送に失敗したリモートサーバーはサーキットブレーカーにより自動的に停止扱い（`is_dead = true`）となり、無駄なリトライを抑止します。
 
 ---
 
@@ -79,7 +85,7 @@ gcloud tasks list \
 
 `solilu` では以下の 2 段構えで依存ライブラリの脆弱性を自動検知できます：
 
-1. **GitHub Actions 週次監査（[`.github/workflows/security-audit.yml`](../.github/workflows/security-audit.yml)）**:
+1. **GitHub Actions 週次監査（`.github/workflows/security-audit.yml`）**:
    - 毎週月曜 09:00 JST（および手動 `workflow_dispatch`）に本番依存パッケージへ `pnpm audit --prod --audit-level=moderate` を実行します。
    - 脆弱性を検出した場合のみ `security` ラベル付きの Issue を自動作成（すでに Open な Issue がある場合は重複作成せず、変化時のみ更新・解消時は自動クローズ）します。
 2. **Dependabot Alerts / Security Updates**:
@@ -87,12 +93,18 @@ gcloud tasks list \
 
 ---
 
-## 5. ドメインブロック運用
+## 5. フォロー制御・ブロック運用
 
-迷惑行為のあるリモートドメインを拒否したい場合は、管理画面（`/admin`）→「高度な設定 → ドメインブロック」からドメイン名（例: `spam.example`）を追加します。
+管理画面（`/admin`）から、フォロー受付とブロックを柔軟に制御できます：
 
-- ブロックしたドメインおよびそのサブドメインからの新規 `Follow` は無視されます。
-- すでにフォローされていた該当ドメインのフォロワーレコードも即座に DB から削除されます。
+- **フォロー受付ポリシー**:
+  - **自動承認** / **承認制** / **受付停止** をいつでも切り替え可能です。
+  - 新着フォロワーや承認待ちリクエストがあるときはメニューおよび管理画面に通知バッジが表示されます。
+  - 運営者限定のテキスト専用フォロワー一覧（リモートアバター非表示）から、個別フォロワーの解除（`Reject` 送信＋削除）が行えます。
+- **アカウントブロック（「高度な設定 → アカウントブロック」）**:
+  - 特定のアカウント（`@user@domain` または Actor URI）をブロックします。該当アカウントのフォロー解除・承認待ち削除・匿名いいねレコード削除が連動して実行されます。
+- **ドメインブロック（「高度な設定 → ドメインブロック」）**:
+  - 迷惑行為のあるドメイン（例: `spam.example`）およびそのサブドメインからの新規 `Follow` を拒否し、既存フォロワーレコードも即座に削除します。
 
 ---
 

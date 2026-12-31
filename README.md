@@ -1,35 +1,56 @@
-# solilu
+<p align="center">
+  <img src="./public/icons/solilu-mark.svg" alt="solilu" width="72" height="72" />
+</p>
 
-1 サーバーにつき運営者 1 名のみが発信する「おひとりさま」型 ActivityPub ミニブログアプリケーション（PWA 対応）。
+<h1 align="center">solilu</h1>
+
+<p align="center">
+  1 サーバーにつき運営者 1 名のみが発信する「おひとりさま」型 ActivityPub ミニブログ + PWA
+</p>
+
+---
+
+**solilu**（ソリル）は、英語で「独り言・独白」を意味する ***soliloquy*** から名付けた造語です。タイムラインの喧騒や他者とのやり取りに追われず、自分のペースで気ままに綴った言葉を Mastodon や Misskey などの Fediverse へ届けられる個人向けミニブログアプリケーションとして設計しています。
 
 ## 主な特徴
-* **単一アクター運用**：新規ユーザー登録なし。サイト名・PWA 表示名は管理画面から自由に変更可能。
-* **法的・運用ガードレール**：
-  * フォロワー一覧は完全非公開（`GET /users/<username>/followers` は `403 Forbidden`）
-  * 外部リプライ・DM・Like・絵文字リアクション（`_misskey_reaction` 等）は署名検証後に `202 Accepted` で破棄（DB 非保存・リモート画像非キャッシュ）
-  * 外部 URL の自動 OGP クロールなし・広告/外部トラッキングなし
-  * 利用規約・連合ポリシー（`/about`）およびプライバシーポリシー（`/privacy`）を標準装備
-  * アップロード画像の EXIF / GPS メタデータをサーバー側（`sharp`）で自動除去、動画（MP4 / WebM）も外部バイナリ不要の Pure TypeScript サニタイザーでメタデータ除去＆`+faststart` 最適化（20 MiB 超は GCS 直アップロード対応）
-  * SSRF / DNS リバインディング防御（IP ピン留め・リダイレクト毎ホップ検証・`169.254.169.254` 等遮断）
-* **ActivityPub 相互運用**：WebFinger（FEP-2c59）、NodeInfo 2.1、HTTP Signatures（RFC 9421 + draft-cavage-12 ダブルノック）、FEP-5feb（`discoverable`/`indexable`）、FEP-8b32、FEP-fe34、自己ツリー配信、2 段階退役 CLI。
-* **クラウド最小コスト構成**：Cloud Run（スケールゼロ）+ Cloud Tasks + GCS + PostgreSQL（Neon 無料枠等）。ローカル開発は PGlite 組み込み PostgreSQL で Docker 不要起動が可能。
+
+- **単一アクター運用**: 新規ユーザー登録なし。サイト名・説明文・外観（ライト / ダーク / システム）・テーマカラー・サーバーアイコン / PWA アプリアイコン・言語（日本語 / 英語）・タイムゾーンは管理画面から変更できます。
+- **快適な発信・閲覧体験（Air UI & PWA）**:
+  - 最大 **30,000 文字** の Markdown 投稿、ミニマル文字装飾（ルビ `<ruby>` / 下線 `<u>` / 小文字 / 上付き・下付き / 取り消し線 等）＆ライブプレビュー、連続空行保持
+  - タイムライン上の長文折りたたみ表示、自己リプライによるツリー連結（インデント付きツリー表示）、CW・センシティブ設定、公開範囲（パブリック / フォロワー限定）、ハッシュタグ、キーワード・日付範囲・並び順での検索
+  - 画像添付（最大 4 件・WebP 化・EXIF / GPS 自動除去・スワイプ＆ピンチズーム対応フレームレスビューア）および動画添付（MP4 / WebM・Pure TypeScript 無劣化メタデータ除去＆`+faststart` 最適化・1 フレーム目ポスター自動生成・最大 100 MiB・20 MiB 超は GCS 直アップロード対応）
+  - どこからでも開けるフローティング投稿・編集・返信モーダル、オフライン下書き保存、RSS / Atom フィード、静的アセットの自動キャッシュハッシュ化
+- **柔軟なフォロー制御・匿名いいね**:
+  - フォロー受付ポリシー（自動承認 / 承認制 / 受付停止）、承認待ち管理・通知バッジ、運営者専用テキスト一覧からのフォロワー解除、個別アカウントブロック、ドメインブロック、リモートフォロー（`ostatus:subscribe`）
+  - Fediverse からの `Like` および Misskey 等の絵文字リアクションは、誰がいいねしたかを保持しない**匿名カウント（不可逆 HMAC-SHA256 ハッシュのみ記録）**として集計し、表示範囲（公開 / 管理者のみ / 非表示）を選択可能
+- **法的・プライバシーガードレール**:
+  - フォロワー一覧は外部完全非公開（`GET /users/<username>/followers` は常に `403 Forbidden`）
+  - 外部リプライ・DM・ブースト等は署名検証後に `202 Accepted` で破棄（DB 非保存・リモートアバター / カスタム絵文字画像の非キャッシュ）
+  - 外部 URL の自動 OGP クロールなし・広告 / 外部トラッキングなし
+  - 利用規約・連合ポリシー（`/about`）とプライバシーポリシー（`/privacy`）を標準装備
+  - SSRF / DNS リバインディング防御（IP ピン留め・リダイレクト毎ホップ検証・メタデータ IP 遮断）
+  - 依存パッケージはパーミッシブライセンス限定（`pnpm run check:licenses` で自動検査）
+- **ActivityPub 相互運用**: WebFinger（FEP-2c59）、NodeInfo 2.1、HTTP Signatures（RFC 9421 + draft-cavage-12 ダブルノック）、FEP-5feb（`discoverable` / `indexable`）、FEP-8b32、FEP-fe34、自己ツリー配信、2 段階退役 CLI。
+- **クラウド最小コスト構成**: Cloud Run（スケールゼロ）+ Cloud Tasks（長文ジョブの KV 自動オフロード対応）+ GCS + PostgreSQL（Neon 無料枠等）。ローカル開発は PGlite 組み込み PostgreSQL で Docker 不要起動が可能。
 
 ## ドキュメント
 
-詳細な手順・運用ガイド・開発ルールは以下を参照してください（`docs/` は GitHub Pages 対応です）：
+詳細な機能案内・セットアップ・運用手順・開発ルールは以下を参照してください：
 
-* [ドキュメント目次（`docs/index.md`）](./docs/index.md)
-* [ローカル開発・検証ガイド](./docs/local-dev.md)
-* [本番環境構築ガイド（Google Cloud + Neon）](./docs/deploy-gcp.md)
-* [運用・アップデート・退役ガイド](./docs/operations.md)
-* [AI エージェント向け開発ルール（`AGENTS.md`）](./AGENTS.md)
+- [ドキュメント目次（`docs/index.md`）](./docs/index.md)
+- [機能・画面ガイド（`docs/features.md`）](./docs/features.md)
+- [ローカル開発・検証ガイド（`docs/local-dev.md`）](./docs/local-dev.md)
+- [本番環境構築ガイド（Google Cloud + Neon）](./docs/deploy-gcp.md)
+- [運用・アップデート・退役ガイド](./docs/operations.md)
+- [AI エージェント向け開発ルール（`AGENTS.md`）](./AGENTS.md)
 
 ## ローカル起動・動作確認（Docker 不要）
 
 Node.js 22 LTS 以上を使用します（`.node-version` = `22`）。
 
 ```bash
-# 1. 環境変数ファイルを準備
+# 1. 依存インストールと環境変数ファイルの準備
+pnpm install --frozen-lockfile
 cp .env.example .env
 
 # 2. CSS・クライアント JS をビルド
@@ -45,20 +66,22 @@ pnpm run dev
 ```
 
 1. ブラウザで `http://localhost:3000` を開くと公開タイムラインが表示されます。
-2. `pnpm cli init` が出力した `http://localhost:3000/admin/setup?token=...` を開いて Passkey を登録すると、管理画面（`/admin`）で投稿・自己ツリー・CW・画像アップロード・設定変更を試せます。
-3. 本番の Neon PostgreSQL へ切り替える際は、`.env` の `DATABASE_URL` を `postgresql://...` に書き換えて `pnpm run db:migrate` を実行するだけです。
+2. `pnpm cli init` が出力した `http://localhost:3000/admin/setup?token=...` を開いて Passkey を登録すると、タイムライン上の投稿ボタンや管理画面（`/admin`）から投稿・自己ツリー・CW・画像/動画アップロード・各種設定を試せます。
+3. 本番の Neon PostgreSQL へ切り替える際は、`.env` の `DATABASE_URL` を `postgresql://...` に書き換えるだけです（サーバー起動時にマイグレーションが自動適用されます）。
 
 ## テスト・検証コマンド
 
 ```bash
-pnpm run test            # vitest 自動テスト（SSRF / EXIF除去 / APプロトコル / 2段階退役 等）
 pnpm run typecheck       # TypeScript 型チェック
-pnpm run check:licenses  # 依存パッケージの禁止ライセンス（AGPL 等）検査
-pnpm run build           # 本番ビルド（dist/ + CSS + クライアントバンドル）
+pnpm run build           # 本番ビルド（dist/ + Tailwind CSS + esbuild）
+pnpm run check:licenses  # 依存パッケージの禁止ライセンス（AGPL/GPL 等）検査
+pnpm run test            # Vitest 全テスト（インメモリ DB を使用）
 ```
 
 ### Fedify CLI でのプロトコル検証
+
 ローカルサーバー起動中に以下で確認できます：
+
 ```bash
 npx @fedify/cli lookup http://localhost:3000/users/alice
 npx @fedify/cli nodeinfo http://localhost:3000
