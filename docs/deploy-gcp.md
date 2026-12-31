@@ -4,6 +4,65 @@
 
 ---
 
+## 想定する Google Cloud 構成
+
+`solilu` は個人運用でのランニングコストを抑えつつ ActivityPub の非同期配信・大容量動画アップロード・秘密鍵保護を安全に満たすため、常時起動ワーカーを持たない**ゼロスケール構成**を標準としています。
+
+```text
+  Browser (Viewer / Admin)                Remote Fediverse Servers
+     │               │                       │           ▲
+     │ Direct PUT    │ HTTPS                 │ HTTPS     │ ActivityPub
+     │ (>20 MiB)     │ (Web UI / Passkey)    │ (Inbox)   │ (HTTP Signatures)
+     │               │                       │           │
+┌────┼───────────────┼───────────────────────┼───────────┼───────────────────┐
+│    │ Google Cloud  │                       │           │                   │
+│    │               ▼                       ▼           │                   │
+│    │   ┌──────────────────────────────────────────┐    │                   │
+│    │   │ Cloud Run Service (solilu)               │────┘                   │
+│    │   │  min=0 / max=3 / 1 vCPU / 512 MiB        │───▶ Cloud Logging      │
+│    │   │  SA: solilu-run                          │     (Structured JSON)  │
+│    │   │  - Web UI / ActivityPub Inbox & Outbox   │                        │
+│    │   │  - POST /internal/tasks/fedify           │◀─── Secret Manager     │
+│    │   └────┬────────────▲──────────────┬─────────┘      - DATABASE_URL    │
+│    │        │            │              │                - ENCRYPTION_KEY  │
+│    │   Save │         Enqueue /         │ TLS                              │
+│    │   media│         OIDC Push         │               Cloud Build &      │
+│    │        │       (solilu-tasks)      │              Artifact Registry   │
+│    ▼        ▼            ▼              │               (Container Image)  │
+│  ┌──────────────┐  ┌─────────────────┐  │                                  │
+│  │ Cloud Storage│  │ Cloud Tasks     │  │                                  │
+│  │ (GCS Bucket) │  │ solilu-delivery │  │                                  │
+│  │ Public Media │  │ 10 retries/12h  │  │                                  │
+│  └──────────────┘  └─────────────────┘  │                                  │
+└─────────────────────────────────────────┼──────────────────────────────────┘
+                                          │ (Connection Pooling)
+                                          ▼
+                            ┌──────────────────────────┐
+                            │ Neon PostgreSQL          │
+                            │ - Posts / Settings / Keys│
+                            │ - Followers / Likes      │
+                            │ - Fedify KV (offload)    │
+                            └──────────────────────────┘
+```
+
+### 各コンポーネントの役割と設定方針
+
+| コンポーネント | リソース例（既定値） | 役割・設計ポイント |
+| --- | --- | --- |
+| **Cloud Run** | サービス `solilu`（`min-instances=0`, `max-instances=3`, `1 vCPU`, `512 MiB`） | Web UI・ActivityPub エンドポイント・内部ワーカー（`/internal/tasks/fedify`）を単一コンテナで処理。アクセスがない時間はゼロスケールし、カスタムドメインの HTTPS 証明書は Google マネージドで自動発行・更新されます。 |
+| **Cloud Tasks** | キュー `solilu-delivery`（最大 10 回・10 秒〜12 時間指数バックオフ） | ActivityPub の外部配送を Web 処理から分離し、専用サービスアカウント（`solilu-tasks`）の OIDC トークン付きで Cloud Run 内部エンドポイントへプッシュ配送します。70 KiB 超の長文ジョブは自動的に Fedify KV（PostgreSQL）へオフロードします。 |
+| **Cloud Storage (GCS)** | 公開バケット `solilu-media-...`（Uniform Bucket-Level Access） | アップロード済みの画像・動画・ポスター画像を保存・公開配信します。`APP_ORIGIN` からの `PUT` / `OPTIONS` CORS を設定し、20 MiB 超の動画はブラウザから GCS へ直接アップロード（Cloud Run の 32 MiB リクエスト制限を回避）します。 |
+| **Secret Manager** | `solilu-database-url` / `solilu-encryption-key` | DB 接続文字列とマスター暗号鍵の 2 件のみを保管します。アクターの RSA / Ed25519 秘密鍵はマスター鍵で AES-256-GCM 暗号化して PostgreSQL に保存します。 |
+| **IAM（サービスアカウント）** | 実行用 `solilu-run` / 配信呼び出し用 `solilu-tasks` | 実行用 SA に `roles/storage.objectAdmin`（対象バケット限定）・`roles/cloudtasks.enqueuer`・`roles/secretmanager.secretAccessor`（対象シークレット限定）・`solilu-tasks` への `roles/iam.serviceAccountUser` のみを付与する最小権限構成です。 |
+| **Cloud Build & Artifact Registry** | Docker リポジトリ `solilu` | コンテナイメージのビルドと保管に使用します。 |
+| **Cloud Logging** | Cloud Run 標準出力（構造化 JSON） | 本番環境では LogTape が単一行 JSON ログを出力し、severity やカテゴリで検索しやすく保ちます。 |
+| **Neon PostgreSQL（外部）** | マネージド PostgreSQL（Connection Pooling） | アクター・暗号化済み署名鍵・投稿・フォロワー・匿名いいねハッシュ・Fedify KV ストアを保管します。Cloud SQL を常時起動する代わりに外部マネージド PostgreSQL を使うことで固定費を抑えます。 |
+
+> **コストと安全装置の考え方**:
+> 個人規模のアクセスであれば、Cloud Run・Cloud Tasks・Secret Manager・Neon は無料枠〜ごく少額に収まりやすい構成です。想定外のトラフィックやスパイクに備え、Cloud Run の `--max-instances=3` に加えて Google Cloud の**請求アラート**と **Cloud Run Budget Spend Caps** の設定を必須としています。
+
+---
+
 ## 事前準備チェックリスト
 
 作業前に以下を決めておきます。

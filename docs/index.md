@@ -50,10 +50,13 @@
 
 ## 推奨本番アーキテクチャ（最小コスト・ゼロスケール構成）
 
+常時起動ワーカーを持たない **Google Cloud + 外部マネージド PostgreSQL（Neon 等）** 構成を標準としています。全体構成図や IAM・データフローの詳細は [本番環境構築ガイド（Google Cloud + Neon）](./deploy-gcp.md) を参照してください。
+
 | コンポーネント | 採用サービス | 役割・特徴 |
 | --- | --- | --- |
 | **Web / ActivityPub** | Google Cloud Run（`min-instances=0`） | アイドル時はゼロスケール。カスタムドメインで HTTPS 証明書が自動発行・更新されます。本番時は Cloud Logging 向け単一行 JSON ログを出力します。 |
 | **非同期配信キュー** | Google Cloud Tasks | ActivityPub 配信を Web 処理から分離し、OIDC 認証付きで内部ワーカーへプッシュ配送します。70 KiB を超える長文配送ジョブは自動的に Fedify KV ストアへオフロードします。 |
 | **メディア保存・配信** | Google Cloud Storage（GCS） | 画像・動画を保存・配信。20 MiB 超の動画はブラウザから GCS へ直接アップロード（Resumable Upload）するため Cloud Run の 32 MiB 制約を受けません。 |
+| **秘密鍵・設定保護** | Secret Manager + DB 暗号化 | DB 接続 URL とマスター暗号鍵のみ Secret Manager に置き、アクターの RSA / Ed25519 秘密鍵は AES-256-GCM で暗号化して DB に保存します。 |
+| **ビルド・ログ** | Cloud Build / Artifact Registry / Cloud Logging | コンテナのビルド・保管と、構造化 JSON ログによる監視を行います。 |
 | **データベース** | Neon 等の外部マネージド PostgreSQL | アクター・投稿・暗号化済み署名鍵ペア・フォロワー・匿名いいねハッシュ・Fedify KV ストアを保持します。起動時に Drizzle マイグレーションを自動適用します。 |
-| **秘密鍵保護** | Secret Manager + DB 暗号化 | マスター暗号鍵のみ Secret Manager に置き、アクターの RSA / Ed25519 秘密鍵は AES-256-GCM で暗号化して DB に保存します。 |
