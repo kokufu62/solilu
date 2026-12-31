@@ -116,6 +116,9 @@ describe("Issue #32 UI brush-up: Air redesign, floating modals, profile auto-lin
     // Anonymous timeline sees count = 1 (only public reply counted, no leak of followers-only reply)
     const anonHtml = await (await instance.app.request("https://ui.solilu.example/")).text();
     expect(anonHtml).toContain("data-thread-root-indicator");
+    expect(anonHtml).toMatch(
+      /data-thread-root-indicator[^>]*class="[^"]*\btext-stone-400\b[^"]*\bhover:text-green-700\b/,
+    );
     expect(anonHtml).toContain("スレッド (1)");
     expect(anonHtml).not.toContain("スレッド (2)");
     expect(anonHtml).toContain(`data-post-id="${standalone.id}"`);
