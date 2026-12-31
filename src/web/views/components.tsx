@@ -560,7 +560,7 @@ export function PostCard({
               data-thread-root-indicator
               aria-label={t.threadHasReplies(threadReplyCount)}
               title={t.threadHasReplies(threadReplyCount)}
-              class="inline-flex h-7 items-center gap-1 rounded-full px-1.5 text-[11px] font-medium text-green-700 transition hover:bg-green-100/70"
+              class="inline-flex h-7 items-center gap-1 rounded-full px-1.5 text-[11px] text-stone-400 transition hover:bg-green-100/70 hover:text-green-700"
             >
               <svg
                 class="h-3.5 w-3.5 shrink-0"
