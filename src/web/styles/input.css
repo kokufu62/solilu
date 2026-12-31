@@ -565,6 +565,8 @@
   @apply my-3 border-0 border-t border-green-200;
 }
 
-dialog::backdrop {
-  @apply bg-stone-950/70 backdrop-blur-xs;
+@layer base {
+  dialog::backdrop {
+    @apply bg-stone-950/70 backdrop-blur-xs;
+  }
 }

@@ -344,6 +344,13 @@ export async function resolveRemoteSubscribeUrl(
     }
 
     const resolvedHost = url.hostname.toLowerCase();
+    if (resolvedHost === localHost) {
+      return {
+        ok: false,
+        code: "self_domain",
+        message: "Cannot remote-follow from this server itself",
+      };
+    }
     if (!isHostWithinAllowed(resolvedHost, allowedHosts)) {
       return {
         ok: false,
@@ -455,15 +462,24 @@ export async function resolveRemoteSubscribeUrl(
             const lrddUrl = new URL(lrddUrlStr);
             if (lrddUrl.protocol === "https:" && !lrddUrl.username && !lrddUrl.password) {
               const lrddHost = lrddUrl.hostname.toLowerCase();
-              const lrddRes = await fetchSafeJson(
-                lrddUrl.href,
-                "application/jrd+json, application/json",
-              );
-              if (lrddRes.ok) {
-                const template = findSubscribeTemplateInJrd(lrddRes.data);
-                if (template) {
-                  allowedHosts.add(lrddHost);
-                  return await validateAndBuildRedirect(template, "lrdd");
+              if (lrddHost !== localHost) {
+                const lrddRes = await fetchSafeJson(
+                  lrddUrl.href,
+                  "application/jrd+json, application/json",
+                );
+                if (encounteredSsrfBlock) {
+                  return {
+                    ok: false,
+                    code: "ssrf_blocked",
+                    message: "Target server address is not allowed",
+                  };
+                }
+                if (lrddRes.ok) {
+                  const template = findSubscribeTemplateInJrd(lrddRes.data);
+                  if (template) {
+                    allowedHosts.add(lrddHost);
+                    return await validateAndBuildRedirect(template, "lrdd");
+                  }
                 }
               }
             }

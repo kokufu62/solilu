@@ -82,7 +82,12 @@ self.addEventListener("fetch", (event) => {
             const cc = (response.headers.get("cache-control") || "").toLowerCase();
             if (response.ok && cc.includes("immutable")) {
               const copy = response.clone();
-              caches.open(APP_SHELL_CACHE).then((cache) => cache.put(request, copy));
+              event.waitUntil(
+                caches
+                  .open(APP_SHELL_CACHE)
+                  .then((cache) => cache.put(request, copy))
+                  .catch(() => {}),
+              );
             }
             return response;
           });
@@ -96,11 +101,16 @@ self.addEventListener("fetch", (event) => {
         .then((response) => {
           if (response.ok) {
             const copy = response.clone();
-            caches.open(APP_SHELL_CACHE).then((cache) => cache.put(request, copy));
+            event.waitUntil(
+              caches
+                .open(APP_SHELL_CACHE)
+                .then((cache) => cache.put(request, copy))
+                .catch(() => {}),
+            );
           }
           return response;
         })
-        .catch(() => caches.match(request)),
+        .catch(() => caches.match(request).then((cached) => cached || Response.error())),
     );
     return;
   }
@@ -112,13 +122,29 @@ self.addEventListener("fetch", (event) => {
       fetch(request)
         .then((response) => {
           const cc = (response.headers.get("cache-control") || "").toLowerCase();
-          if (response.ok && !cc.includes("no-store") && !cc.includes("private")) {
+          const ct = (response.headers.get("content-type") || "").toLowerCase();
+          if (
+            response.ok &&
+            ct.includes("text/html") &&
+            !cc.includes("no-store") &&
+            !cc.includes("private")
+          ) {
             const copy = response.clone();
-            caches.open(PAGES_CACHE).then((cache) => cache.put(request, copy));
+            event.waitUntil(
+              caches
+                .open(PAGES_CACHE)
+                .then((cache) => cache.put(request, copy))
+                .catch(() => {}),
+            );
           }
           return response;
         })
-        .catch(() => caches.match(request).then((cached) => cached || caches.match("/"))),
+        .catch(() =>
+          caches
+            .match(request)
+            .then((cached) => cached || caches.match("/"))
+            .then((fallback) => fallback || Response.error()),
+        ),
     );
   }
 });

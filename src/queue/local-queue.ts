@@ -18,13 +18,18 @@ export class LocalDevMessageQueue implements MessageQueue {
   readonly #timers = new Set<NodeJS.Timeout>();
   readonly enqueuedMessages: unknown[] = [];
   readonly #autoProcess: boolean;
+  readonly #maxRecordedMessages: number;
 
-  constructor(options: { autoProcess?: boolean } = {}) {
+  constructor(options: { autoProcess?: boolean; maxRecordedMessages?: number } = {}) {
     this.#autoProcess = options.autoProcess ?? true;
+    this.#maxRecordedMessages = options.maxRecordedMessages ?? 500;
   }
 
   async enqueue(message: unknown, options?: MessageQueueEnqueueOptions): Promise<void> {
     this.enqueuedMessages.push(message);
+    if (this.enqueuedMessages.length > this.#maxRecordedMessages) {
+      this.enqueuedMessages.splice(0, this.enqueuedMessages.length - this.#maxRecordedMessages);
+    }
     const delayMs =
       options?.delay && typeof options.delay.total === "function"
         ? options.delay.total({ unit: "millisecond" })
@@ -49,7 +54,7 @@ export class LocalDevMessageQueue implements MessageQueue {
     if (this.#handler && delayMs > 0) {
       const timer = setTimeout(() => {
         this.#timers.delete(timer);
-        void this.drain();
+        void this.drain().catch(() => {});
       }, delayMs);
       this.#timers.add(timer);
     }

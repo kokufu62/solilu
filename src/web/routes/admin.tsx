@@ -72,7 +72,8 @@ import type { MediaStorage } from "../../media/storage.js";
 import { inspectMp4RangeReader } from "../../media/video-mp4.js";
 import { inspectWebmPrefix } from "../../media/video-webm.js";
 import { decryptSecret, encryptSecret, type EncryptedPayload } from "../../security/crypto.js";
-import { renderMarkdownToSafeHtml, sanitizePlainText } from "../../security/sanitize.js";
+import { renderMarkdownToSafeHtml, sanitizePlainText, sanitizeReturnTo } from "../../security/sanitize.js";
+export { sanitizeReturnTo };
 import {
   AdminComposePage,
   AdminEditPostPage,
@@ -226,29 +227,6 @@ function normalizeDomainInput(raw: string): string {
     return DOMAIN_REGEX.test(host) ? host : "";
   } catch {
     return "";
-  }
-}
-
-export function sanitizeReturnTo(raw: string | undefined | null, fallback = "/"): string {
-  const trimmed = (raw ?? "").trim();
-  // Reject control characters (CR/LF/TAB/etc.) and backslashes to prevent open redirects & header errors
-  if (
-    !trimmed ||
-    !trimmed.startsWith("/") ||
-    trimmed.startsWith("//") ||
-    trimmed.includes("\\") ||
-    /[\x00-\x1f\x7f]/.test(trimmed)
-  ) {
-    return fallback;
-  }
-  try {
-    const parsed = new URL(trimmed, "https://solilu.invalid");
-    if (parsed.origin !== "https://solilu.invalid") {
-      return fallback;
-    }
-    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
-  } catch {
-    return fallback;
   }
 }
 
@@ -899,6 +877,9 @@ export function registerAdminRoutes(
         const prefix = await mediaStorage.readRange(storagePath, 0, prefixLen);
         if (!prefix) throw new Error("Failed to read WebM prefix from storage");
         const inspected = inspectWebmPrefix(prefix);
+        if (inspected.hasMetadata) {
+          throw new Error("WebM still contains unstripped metadata elements");
+        }
         width = inspected.width;
         height = inspected.height;
       }
@@ -1012,22 +993,6 @@ export function registerAdminRoutes(
       alt: string;
     }> = [];
     const seenPreUploadedPaths = new Set<string>();
-    for (let i = 0; i < rawTokens.length && preUploadedAttachments.length < 4; i++) {
-      const tokenStr = rawTokens[i]?.trim();
-      if (!tokenStr) continue;
-      const decoded = decodeUploadedMediaToken(
-        tokenStr,
-        session.actorId,
-        config.APP_ENCRYPTION_KEY,
-      );
-      if (!decoded) {
-        return c.redirect(composeBackUrl + encodeURIComponent(t.flashInvalidMedia));
-      }
-      if (seenPreUploadedPaths.has(decoded.storagePath)) continue;
-      seenPreUploadedPaths.add(decoded.storagePath);
-      preUploadedAttachments.push({ payload: decoded, alt: rawTokenAlts[i] ?? "" });
-    }
-
     const cleanupPreUploadedAttachments = async () => {
       const cleanupKeys: string[] = [];
       for (const pre of preUploadedAttachments) {
@@ -1038,6 +1003,23 @@ export function registerAdminRoutes(
         await Promise.allSettled(cleanupKeys.map((k) => mediaStorage.delete(k)));
       }
     };
+
+    for (let i = 0; i < rawTokens.length && preUploadedAttachments.length < 4; i++) {
+      const tokenStr = rawTokens[i]?.trim();
+      if (!tokenStr) continue;
+      const decoded = decodeUploadedMediaToken(
+        tokenStr,
+        session.actorId,
+        config.APP_ENCRYPTION_KEY,
+      );
+      if (!decoded) {
+        await cleanupPreUploadedAttachments();
+        return c.redirect(composeBackUrl + encodeURIComponent(t.flashInvalidMedia));
+      }
+      if (seenPreUploadedPaths.has(decoded.storagePath)) continue;
+      seenPreUploadedPaths.add(decoded.storagePath);
+      preUploadedAttachments.push({ payload: decoded, alt: rawTokenAlts[i] ?? "" });
+    }
 
     if (contentMarkdown.length > MAX_POST_MARKDOWN_LEN) {
       await cleanupPreUploadedAttachments();
@@ -1074,8 +1056,11 @@ export function registerAdminRoutes(
     }
 
     if (inReplyToPostId) {
-      const parent = await getPostWithAttachments(dbCtx, inReplyToPostId);
+      const parent = await getPostWithAttachments(dbCtx, inReplyToPostId, {
+        includeLikeCounts: false,
+      });
       if (!parent || parent.deletedAt) {
+        await cleanupPreUploadedAttachments();
         return c.text("Parent post not found", 404);
       }
     }
@@ -1186,7 +1171,7 @@ export function registerAdminRoutes(
         path: "/",
         maxAge: 120,
         sameSite: "Lax",
-        secure: !config.ALLOW_INSECURE_LOCAL_COOKIES,
+        secure: config.APP_ORIGIN.startsWith("https://") && !config.ALLOW_INSECURE_LOCAL_COOKIES,
       });
 
       if (rawReturnTo) {
@@ -1200,7 +1185,7 @@ export function registerAdminRoutes(
       // Clean up any newly uploaded files if DB insert/federation failed
       await Promise.allSettled(uploadedKeys.map((k) => mediaStorage.delete(k)));
       adminLogger.error("Failed to publish post: {error}", { error: err });
-      return c.redirect(composeBackUrl + encodeURIComponent(t.flashPostEmpty));
+      return c.redirect(composeBackUrl + encodeURIComponent(t.flashPostFailed));
     }
   });
 
@@ -1301,22 +1286,6 @@ export function registerAdminRoutes(
       alt: string;
     }> = [];
     const seenPreUploadedPaths = new Set<string>();
-    for (let i = 0; i < rawTokens.length && preUploadedAttachments.length < 4; i++) {
-      const tokenStr = rawTokens[i]?.trim();
-      if (!tokenStr) continue;
-      const decoded = decodeUploadedMediaToken(
-        tokenStr,
-        session.actorId,
-        config.APP_ENCRYPTION_KEY,
-      );
-      if (!decoded) {
-        return c.text(t.flashInvalidMedia, 400);
-      }
-      if (seenPreUploadedPaths.has(decoded.storagePath)) continue;
-      seenPreUploadedPaths.add(decoded.storagePath);
-      preUploadedAttachments.push({ payload: decoded, alt: rawTokenAlts[i] ?? "" });
-    }
-
     const cleanupPreUploaded = async () => {
       const keys: string[] = [];
       for (const pre of preUploadedAttachments) {
@@ -1327,6 +1296,23 @@ export function registerAdminRoutes(
         await Promise.allSettled(keys.map((k) => mediaStorage.delete(k)));
       }
     };
+
+    for (let i = 0; i < rawTokens.length && preUploadedAttachments.length < 4; i++) {
+      const tokenStr = rawTokens[i]?.trim();
+      if (!tokenStr) continue;
+      const decoded = decodeUploadedMediaToken(
+        tokenStr,
+        session.actorId,
+        config.APP_ENCRYPTION_KEY,
+      );
+      if (!decoded) {
+        await cleanupPreUploaded();
+        return c.text(t.flashInvalidMedia, 400);
+      }
+      if (seenPreUploadedPaths.has(decoded.storagePath)) continue;
+      seenPreUploadedPaths.add(decoded.storagePath);
+      preUploadedAttachments.push({ payload: decoded, alt: rawTokenAlts[i] ?? "" });
+    }
 
     if (contentMarkdown.length > MAX_POST_MARKDOWN_LEN) {
       await cleanupPreUploaded();
@@ -1487,8 +1473,11 @@ export function registerAdminRoutes(
       }
 
       attachmentsUpdate = { keep: keptList, added: addedList };
-    } else if (!contentMarkdown.trim() && existing.attachments.length === 0) {
-      return c.text("Post must contain text or at least one image", 400);
+    } else {
+      await cleanupPreUploaded();
+      if (!contentMarkdown.trim() && existing.attachments.length === 0) {
+        return c.text(t.flashPostEmpty, 400);
+      }
     }
 
     const sensitiveVal = firstStr(form.is_sensitive);

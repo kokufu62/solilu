@@ -11,7 +11,11 @@ import {
   importActorKeyPairFromPem,
 } from "../src/security/crypto.js";
 import { getClientIp } from "../src/security/rate-limit.js";
-import { extractHashtags, renderMarkdownToSafeHtml } from "../src/security/sanitize.js";
+import {
+  extractHashtags,
+  renderMarkdownToSafeHtml,
+  sanitizePlainText,
+} from "../src/security/sanitize.js";
 import {
   createSafeFetch,
   isBlockedIp,
@@ -40,6 +44,10 @@ describe("Security: SSRF & DNS rebinding protection", () => {
       "::ffff:127.0.0.1",
       "::ffff:169.254.169.254",
       "::ffff:10.0.0.5",
+      "::127.0.0.1",
+      "2002:7f00:1::1",
+      "2001:0:4136:e378::1",
+      "64:ff9b:1::1",
     ];
     for (const ip of blocked) {
       expect(isBlockedIp(ip), `Expected ${ip} to be blocked`).toBe(true);
@@ -244,6 +252,13 @@ describe("Security: Hardening regressions (Node 22 safeFetch, path traversal, re
     expect(sanitizeReturnTo("//evil.example")).toBe("/");
     expect(sanitizeReturnTo("/\\evil.example")).toBe("/");
     expect(sanitizeReturnTo("https://evil.example")).toBe("/");
+  });
+
+  it("strips HTML tags in sanitizePlainText without double-escaping plain text entities", () => {
+    expect(sanitizePlainText("Q&A <b>hi</b> 1 < 2 & \"quote\" 'single'")).toBe(
+      `Q&A hi 1 < 2 & "quote" 'single'`,
+    );
+    expect(sanitizePlainText("<script>alert(1)</script>safe")).toBe("safe");
   });
 
   it("ignores spoofed X-Real-IP when trustProxy=false and uses rightmost X-Forwarded-For when trustProxy=true", () => {

@@ -11,6 +11,7 @@ const envSchema = z.object({
   DATABASE_URL: z.string().min(1).default("pglite://./data/pglite"),
   APP_ENCRYPTION_KEY: z
     .string()
+    .trim()
     .min(32, "APP_ENCRYPTION_KEY must be at least 32 characters (64 hex chars recommended)"),
   QUEUE_BACKEND: z.enum(["local", "cloud-tasks"]).default("local"),
   GCP_PROJECT_ID: z.string().optional(),

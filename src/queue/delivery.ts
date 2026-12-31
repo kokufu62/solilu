@@ -74,11 +74,33 @@ export async function getActiveFollowerRecipients(dbCtx: DatabaseContext) {
     .from(followers)
     .where(eq(followers.isDead, false));
 
-  return rows.map((row) => ({
-    id: new URL(row.actorUri),
-    inboxId: new URL(row.inboxUri),
-    endpoints: row.sharedInboxUri
-      ? { sharedInbox: new URL(row.sharedInboxUri) }
-      : undefined,
-  }));
+  const recipients: Array<{
+    id: URL;
+    inboxId: URL;
+    endpoints?: { sharedInbox: URL };
+  }> = [];
+
+  for (const row of rows) {
+    try {
+      const id = new URL(row.actorUri);
+      const inboxId = new URL(row.inboxUri);
+      let sharedInbox: URL | undefined;
+      if (row.sharedInboxUri) {
+        try {
+          sharedInbox = new URL(row.sharedInboxUri);
+        } catch {
+          sharedInbox = undefined;
+        }
+      }
+      recipients.push({
+        id,
+        inboxId,
+        endpoints: sharedInbox ? { sharedInbox } : undefined,
+      });
+    } catch {
+      // Skip malformed follower URI records instead of failing delivery to all valid followers
+    }
+  }
+
+  return recipients;
 }

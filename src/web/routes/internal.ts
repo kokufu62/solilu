@@ -1,6 +1,6 @@
 import type { KvKey, Message } from "@fedify/fedify";
 import type { Hono } from "hono";
-import type { AppFederation } from "../../ap/federation.js";
+import { runWithOutboxDeliveryTracking, type AppFederation } from "../../ap/federation.js";
 import type { AppConfig } from "../../config.js";
 import type { DatabaseContext } from "../../db/index.js";
 import { actor } from "../../db/schema.js";
@@ -92,13 +92,15 @@ export function registerInternalRoutes(
       return c.json({ ok: true, dropped: "deleting" }, 200);
     }
 
-    await federation.processQueuedTask({ dbCtx, config }, message);
+    const outboxInbox = getOutboxInboxUrl(message);
+    const { failed } = await runWithOutboxDeliveryTracking(outboxInbox, () =>
+      federation.processQueuedTask({ dbCtx, config }, message),
+    );
     if (offloadedKvKey) {
       await dbCtx.kv.delete(offloadedKvKey).catch(() => {});
     }
 
-    const outboxInbox = getOutboxInboxUrl(message);
-    if (outboxInbox) {
+    if (outboxInbox && !failed) {
       await recordDeliverySuccess(dbCtx, outboxInbox).catch(() => {});
     }
 

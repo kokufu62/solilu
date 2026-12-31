@@ -754,7 +754,7 @@ export function AdminSettingsPage({
               <label class="relative block h-24 cursor-pointer overflow-hidden rounded-2xl bg-gradient-to-br from-green-500/85 via-green-400/75 to-green-300/70">
                 <img
                   id="profile-header-preview"
-                  src={actorRow.headerUrl ?? ""}
+                  src={actorRow.headerUrl || undefined}
                   alt=""
                   class={`h-full w-full object-cover ${actorRow.headerUrl ? "" : "hidden"}`}
                 />
@@ -781,7 +781,7 @@ export function AdminSettingsPage({
                 <label class="relative inline-block h-14 w-14 cursor-pointer">
                   <img
                     id="profile-avatar-preview"
-                    src={actorRow.avatarUrl ?? ""}
+                    src={actorRow.avatarUrl || undefined}
                     alt={actorRow.displayName}
                     class={`h-14 w-14 rounded-full border-[3px] border-white bg-white object-cover shadow-xs ${
                       actorRow.avatarUrl ? "" : "hidden"
