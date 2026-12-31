@@ -6,32 +6,35 @@
 
 ## 1. プロジェクト概要・技術スタック
 
-`solilu` は、1 サーバーにつき運営者 1 名のみが発信する「おひとりさま」型 ActivityPub ミニブログ + PWA アプリケーションです。
+`solilu`（英語 *soliloquy*「独り言・独白」からの造語）は、1 サーバーにつき運営者 1 名のみが発信する「おひとりさま」型 ActivityPub ミニブログ + PWA アプリケーションです。
 
 - **ランタイム / 言語**: Node.js 22+ / TypeScript (ESM) / `pnpm@10.15.1`
 - **Web / ActivityPub**: Hono (`@fedify/hono`) + Fedify (`@fedify/fedify`)
-- **DB / ORM**: Drizzle ORM + PostgreSQL（本番: Neon 等の外部マネージド PostgreSQL、ローカル開発: PGlite 組み込み PostgreSQL、自動テスト: `DATABASE_URL="memory"`）
+- **DB / ORM**: Drizzle ORM + PostgreSQL（本番: Neon 等の外部マネージド PostgreSQL、ローカル開発: PGlite 組み込み PostgreSQL、自動テスト: `DATABASE_URL="memory"`）。サーバー起動時に `dbCtx.migrate()` で自動マイグレーション適用。
 - **メディア処理・保存**:
   - 画像: `sharp`（EXIF/GPS/XMP/IPTC 完全除去 + WebP 化 + BlurHash 生成、上限 10 MiB）
   - 動画: Pure TypeScript の MP4 / WebM 無劣化サニタイザー（`src/media/video-mp4.ts` / `src/media/video-webm.ts`、外部バイナリ不要、上限 100 MiB）＋クライアント側 1 フレーム目ポスター抽出
   - ストレージ: Google Cloud Storage (`gcs`) またはローカルディスク (`local`、HTTP Range `206 Partial Content` 対応)
-- **非同期配信キュー**: Google Cloud Tasks (`cloud-tasks`、本番必須) またはローカルインメモリキュー (`local`、開発/テスト専用)
+- **非同期配信キュー**: Google Cloud Tasks (`cloud-tasks`、本番必須・70 KiB 超ペイロードの Fedify KV 自動オフロード対応) またはローカルインメモリキュー (`local`、開発/テスト専用)
+- **ロギング**: LogTape (`src/logging.ts`)。本番（`NODE_ENV=production` / `K_SERVICE`）では Cloud Logging 互換の単一行 JSON を出力し、Cloud Run と重複する Fedify HTTP ログや日常的なリモート 404/410 ノイズを抑制（`LOG_FORMAT=json|text` で切替可能、`AsyncLocalStorage` 必須）。
 - **認証**: WebAuthn / Passkey (`@simplewebauthn/server` + `@simplewebauthn/browser`) + セキュア Cookie + CSRF トークン + Origin 検証
 - **フロントエンド**: Hono JSX（SSR）+ Tailwind CSS v4 + esbuild（クライアントバンドル）+ PWA（Web App Manifest / Service Worker）
 - **バージョン管理**: `package.json` の `version` を `src/version.ts` で一元読み込み（NodeInfo / User-Agent / CLI / UI へ自動反映）
 
 ### 主要ディレクトリ構成
 
-- `src/ap/`: ActivityPub 連合（`federation.ts`）および投稿 CRUD・配信（`posts.ts`）
+- `src/ap/`: ActivityPub 連合（`federation.ts`）、投稿 CRUD・配信・ツリー並び替え・匿名いいね（`posts.ts`）、リモートフォロー（`remote-follow.ts`）
 - `src/auth/`: Passkey / セッション / CSRF ミドルウェア
 - `src/cli/`: 管理 CLI（`init`, `decommission`）
 - `src/db/`: Drizzle スキーマ（`schema.ts`）、マイグレーション実行（`migrate.ts`）、Fedify KV ストア（`kv.ts`）
-- `src/i18n/`: サーバー側（`index.ts`）・クライアント側（`client.ts`）の多言語メッセージ（`ja` / `en`）
+- `src/i18n/`: サーバー側（`index.ts`）・クライアント側（`client.ts`）の多言語メッセージ（`ja` / `en`）および既定の法的ページテンプレート
+- `src/logging.ts`: LogTape 設定・Cloud Logging 単一行 JSON シンク
 - `src/media/`: 画像・動画プロセッサ（`processor.ts`, `video-mp4.ts`, `video-webm.ts`）とストレージ抽象化（`storage.ts`）
-- `src/queue/`: Cloud Tasks / ローカルキューと配送失敗サーキットブレーカー（`delivery.ts`）
-- `src/security/`: 暗号化（AES-256-GCM）、サニタイズ、レート制限、SSRF 防御
-- `src/web/`: ルート（`public.tsx`, `admin.tsx`, `feed.ts`, `pwa.ts`, `internal.ts`）、JSX ビュー、クライアント JS、CSS
+- `src/queue/`: Cloud Tasks（KV オフロード含む、`cloud-tasks.ts`）と配送失敗サーキットブレーカー（`delivery.ts`）
+- `src/security/`: 暗号化・HMAC（`crypto.ts`）、Markdown/HTML サニタイズ（`sanitize.ts`）、レート制限、SSRF 防御
+- `src/web/`: ルート（`routes/public.tsx`, `routes/admin.tsx`, `routes/feed.ts`, `routes/pwa.ts`, `routes/internal.ts`）、JSX ビュー（`views/`）、クライアント JS（`client/`: `public-client.ts`, `admin-client.ts`, `lightbox.ts`, `navigation.ts`, `button-loading.ts`, `toast.ts`）、自動アセットハッシュ（`assets.ts`）、CSS（`styles/`）
 - `drizzle/`: Drizzle 生成 SQL マイグレーション
+- `docs/`: 利用・開発・構築・運用ドキュメント
 - `infra/`: Google Cloud デプロイスクリプト（`deploy-gcp.sh`）
 - `tests/`: Vitest 自動テスト
 
@@ -47,11 +50,12 @@
    - GPL ビルドの外部バイナリ（例: Debian 標準の `ffmpeg`）を Dockerfile や必須依存に含めない。
 2. **単一アクター運用**:
    - 新規ユーザー登録機能やマルチユーザー機能は実装しない。
-3. **フォロワー一覧の完全非公開**:
-   - `/users/:username/followers` は未認証・認証問わず常に `403 Forbidden` を返す（Web UI にもフォロワー一覧を公開しない。管理画面の件数サマリーのみ許可）。
+3. **フォロワー一覧の外部完全非公開・リモートアバター非表示**:
+   - `/users/:username/followers` は未認証・認証問わず常に `403 Forbidden` を返す（公開 Web UI にもフォロワー一覧を公開しない）。
+   - 管理画面（Passkey 認証必須）内のみのフォロワー一覧・承認待ち・ブロック一覧でも、**リモートアバター画像は一切表示・キャッシュせずテキスト＋外部リンクのみ**とする。
 4. **外部からのリプライ・DM の非保存・非表示と匿名 Like カウント**:
    - リモートからの `Create(Note)`・`Update`・`Announce` は、署名検証後に `202 Accepted` を返して破棄し、DB に保存しない。
-   - リモートからの `Like` および Misskey/Pleroma 等の `EmojiReact`（`_misskey_reaction` 含む）は、件数カウントと重複防止・`Undo` 処理のために不可逆な `HMAC-SHA256(APP_ENCRYPTION_KEY, actorUri)` ハッシュのみ `post_likes` に保存する。いいねしたアカウントのユーザー名・Actor URI・ドメイン・絵文字内容は一切保存・表示しない。
+   - リモートからの `Like` および Misskey/Pleroma 等の `EmojiReact`（`_misskey_reaction` 含む）は、件数カウントと重複防止・`Undo` 処理のために不可逆な `HMAC-SHA256(APP_ENCRYPTION_KEY, actorUri)` ハッシュのみ `post_likes` に保存する。いいねしたアカウントのユーザー名・Actor URI・ドメイン・絵文字内容は一切保存・表示しない。`Undo`・`Delete(Actor)`・アカウントブロック・投稿削除時に該当レコードを削除する。
    - リモートサーバーのカスタム絵文字画像や他者アバター画像は一切キャッシュ・保存・表示しない。
 5. **自動 OGP クロール禁止・外部トラッキング禁止**:
    - 投稿内 URL への自動 OGP 取得（Fedi DDoS / SSRF の温床）は実装しない。
@@ -82,8 +86,11 @@
   - RSA・Ed25519 の両鍵は `assertionMethods: keys.map((k) => k.multikey)` で公開する（FEP-8b32 / RFC 9421 準拠）。
 - **WebFinger のハンドルマッパーを維持する**:
   - `setActorDispatcher` に `.mapHandle(...)` を必ず登録する。
-- **LogTape の `AsyncLocalStorage` を維持する**:
-  - `src/index.ts` の `configure()` では `contextLocalStorage: new AsyncLocalStorage()` を渡し、毎リクエストの警告ログ出力を防ぐ。
+- **LogTape の `AsyncLocalStorage` と構造化 JSON シンクを維持する**:
+  - `src/logging.ts` の `configureLogging()` では `contextLocalStorage: new AsyncLocalStorage()` を渡し、毎リクエストの警告ログ出力を防ぐ。
+  - 本番 / Cloud Run 環境では単一行 JSON（`severity` / `timestamp` / `category` / `message`）を維持し、Cloud Logging で複数行に分裂させない。
+- **Cloud Tasks の 100 KB ペイロード上限**:
+  - 本文上限 30,000 文字に対応するため、`src/queue/cloud-tasks.ts` の 70 KiB 超ペイロード自動 KV オフロード（および `src/web/routes/internal.ts` での復元）を維持する。
 - **Cloud Run の 32 MiB リクエスト上限**:
   - 20 MiB 超の動画アップロードは `GcsMediaStorage.createDirectUploadUrl()`（GCS Resumable Upload、既存 `roles/storage.objectAdmin` のみで動作）によるブラウザ → GCS 直 PUT を維持し、Cloud Run の 32 MiB 制約と 512 MiB メモリ上限を圧迫しない。
 - **Google Frontend の予約パス**:
@@ -131,10 +138,18 @@ pnpm run test            # Vitest 全テスト実行（DATABASE_URL="memory" を
 
 ## 5. UI / デザイン方針
 
-- **カラー**: デフォルトテーマカラーは明るいライトグリーン（`#22c55e`、濃くしすぎない）。`system` / `light` / `dark` のダークモードに対応し、テーマカラー変更時の CSS 変数（`--solilu-brand`）と調和させる。
-- **タイポグラフィ・余白**: コンパクトで見通しよく保ち、本文テキストは真っ黒ではなく濃いグレー（`text-stone-700`）を使用する。
+- **カラー・ダークモード**: デフォルトテーマカラーは明るいライトグリーン（`#22c55e`、濃くしすぎない）。`system` / `light` / `dark` のダークモードに対応し、テーマカラー変更時の CSS 変数（`--solilu-brand`）と調和させる。ダークモードでは `--color-stone-800` が暗い背景色・`--color-green-600` が暗めになるため、読ませる文字やアイコンには `text-stone-700` / `text-green-700` を使用する。
+- **Air UI・タイポグラフィ・余白**: コンパクトで見通しよく保ち、本文テキストは真っ黒ではなく濃いグレー（`text-stone-700`）を使用する。
 - **アイコンと説明文**: 冗長な説明文は避けてアイコンを活用する。日時やラベルとアイコンのベースライン揃えには `.solilu-time` / `.solilu-label` を使用する。
-- **CW・メディア表示**:
-  - CW は黄色枠等で過剰に装飾せずシンプルに折りたたみ表示する。画像ぼかしは行わない。
+- **投稿・設定 UX**:
+  - 統一フローティング投稿・編集・返信モーダル（本文欄自動フォーカス、装飾挿入プルダウン、ライブプレビュー開閉記憶）、送信ボタンのローディングスピナー＆二重送信防止（`src/web/client/button-loading.ts`）、Air カード風トースト（`src/web/client/toast.ts`）を維持する。
+  - 管理画面は未保存変更フローティング保存バー（`#solilu-unsaved-bar`）でスクロール位置を保ったまま保存・破棄できる挙動を維持する。
+  - フォロー通知バッジはテーマカラー（`bg-green-500` / `--solilu-brand`）に合わせる。
+- **CW・メディア・スレッド表示**:
+  - CW は黄色枠等で過剰に装飾せずシンプルに折りたたみ表示する（既定展開設定は CW / センシティブで 2 分割）。画像ぼかしは行わない。
   - 画像の ALT テキストは `<img alt="...">`・ActivityPub `name`・検索・フィード用に保持するが、公開タイムライン／ライトボックスの画面上には `ALT` バッジやキャプションを視覚表示しない。
-- **デフォルトアイコン**: 透明背景マーク（`public/icons/solilu-mark.svg`）と塗りつぶしアプリアイコン（`public/icons/solilu-icon.svg` → `scripts/generate-icons.mjs`）を使い分ける。
+  - 画像ビューア（`#solilu-lightbox`）は黒枠・閉じるボタンなしのフレームレス表示（連続横スワイプ・ピンチズーム対応、画像外クリック／`Esc` で閉じる）。
+  - 長文投稿（約 15 行超）はタイムライン上で先頭付近をフェード折りたたみ表示する（展開後の再折りたたみボタンなし）。
+  - メディアサムネイルサイズ「小」は `max-w-[20rem] grid-cols-2 sm:max-w-none sm:grid-cols-4`（`h-28`）でスマホ 2 列・PC 4 列に統一する。
+  - スレッド詳細はインデント付き DFS ツリー順（コネクタ線なし）で表示し、タイムラインではツリー元と返信のインジケーターを区別する。
+- **デフォルトアイコン**: 透明背景マーク（`public/icons/solilu-mark.svg`）と塗りつぶしアプリアイコン（`public/icons/solilu-icon.svg` → `scripts/generate-icons.mjs`）を使い分ける。管理画面からサーバーアイコン・PWA アプリアイコンを個別に差し替え可能。

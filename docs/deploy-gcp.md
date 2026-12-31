@@ -14,7 +14,7 @@
 2. **必要なアカウント・ツール**
    - Google Cloud アカウント（請求先アカウント有効化済み）と `gcloud` CLI（認証済み）
    - [Neon](https://neon.tech/) アカウント（Free プランで運用可能）
-   - Node.js 22+ / pnpm（初回マイグレーションと `pnpm cli init` をローカルから実行するために使用）
+   - Node.js 22+ / pnpm（初回 `pnpm cli init` をローカルから実行するために使用）
 
 ---
 
@@ -64,7 +64,7 @@ gcloud services enable \
 
 `solilu` が本番環境で Secret Manager から読み込むシークレットは次の 2 つです：
 
-- `solilu-encryption-key`: DB に保存するアクター秘密鍵（RSA / Ed25519）を暗号化するための 32 バイトマスター鍵
+- `solilu-encryption-key`: DB に保存するアクター秘密鍵（RSA / Ed25519）の暗号化および匿名いいねの HMAC-SHA256 計算に使用する 32 バイトマスター鍵
 - `solilu-database-url`: Neon PostgreSQL の接続文字列
 
 ### 1. マスター暗号鍵の生成・登録
@@ -96,7 +96,7 @@ unset DB_URL
 
 ## Step 4: Cloud Run / Cloud Tasks / GCS のデプロイ
 
-リポジトリルートで [`infra/deploy-gcp.sh`](../infra/deploy-gcp.sh) を実行します。
+リポジトリルートで `infra/deploy-gcp.sh` を実行します。
 
 ```bash
 chmod +x infra/deploy-gcp.sh
@@ -109,6 +109,7 @@ GCS_BUCKET_NAME="solilu-media-your-unique-name" \
 ```
 
 このスクリプトは以下を自動で構築します：
+
 - Artifact Registry リポジトリ（`solilu`）
 - サービスアカウント（Cloud Run 実行用 `solilu-run`、Cloud Tasks 呼び出し用 `solilu-tasks`）と最小権限 IAM
 - GCS バケット（公開閲覧設定 ＋ `APP_ORIGIN` からの大容量動画 PUT 用 CORS 設定）
@@ -117,11 +118,13 @@ GCS_BUCKET_NAME="solilu-media-your-unique-name" \
 
 完了すると `Service URL: https://solilu-xxxx.us-central1.run.app` が表示されます。
 
+> **補足**: 同一 GCP プロジェクト内に複数インスタンス（例: メイン用 `solilu` とサブ用 `solilu-sub`）を並立させたい場合は、`SERVICE_NAME` / `CLOUD_TASKS_QUEUE` / `DATABASE_URL_SECRET` / `ENCRYPTION_KEY_SECRET` / `GCS_BUCKET_NAME` / `APP_ORIGIN` を環境変数で分けて実行できます。
+
 ---
 
-## Step 5: 本番 DB マイグレーション
+## Step 5: 本番 DB マイグレーション確認
 
-ローカルから Secret Manager の接続文字列を参照して Drizzle マイグレーションを適用します：
+`solilu` はサーバー起動時および `pnpm cli` 実行時に Drizzle マイグレーション（`dbCtx.migrate()`）を自動適用します。デプロイ直後に接続確認も兼ねてローカルから明示適用する場合は以下を実行します：
 
 ```bash
 DATABASE_URL="$(gcloud secrets versions access latest --secret=solilu-database-url --project="${GCP_PROJECT_ID}")" \
@@ -207,7 +210,7 @@ pnpm cli init --username yourname --lang ja --timezone Asia/Tokyo
 想定外のトラフィックや課金スパイクを防ぐため、Google Cloud Console で以下の 2 つを設定しておきます：
 
 1. **請求アラート**: 「お支払い → 予算とアラート」で月次予算（例: 月額 $5 等）と通知メールを設定。
-2. **Cloud Run の Budget Spend Caps（または上限設定）**: Cloud Run の予算上限による自動保護を有効化（あわせて `deploy-gcp.sh` 側でも `--max-instances=3` を設定済み）。
+2. **Cloud Run の Budget Spend Caps（または上限設定）**: Cloud Run の予算上限による自動保護を有効化（あわせて `infra/deploy-gcp.sh` 側でも `--max-instances=3` を設定済み）。
 
 ---
 
@@ -221,10 +224,11 @@ pnpm cli init --username yourname --lang ja --timezone Asia/Tokyo
    ```
    > **補足**: Cloud Run の `/healthz` は環境により Google Frontend 側で処理される場合があるため、外形疎通確認には `/` や `/.well-known/nodeinfo` を使用してください。
 2. **管理画面・メディア投稿確認**:
-   - Passkey でログインし、テキスト・CW・画像・動画（MP4 / WebM、20 MiB 超の動画も含む）の投稿と再生を確認。
+   - Passkey でログインし、フローティング投稿モーダルからテキスト・文字装飾・CW・画像・動画（MP4 / WebM、20 MiB 超の動画も含む）の投稿と再生を確認。
+   - `/admin` でサイト名・サーバーアイコン / PWA アプリアイコン・外観・フォロー受付ポリシー・いいね数表示設定を確認。
    - `/admin` の「高度な設定 → Passkey」から予備端末の Passkey をもう 1 つ追加しておくと端末紛失時も安全です。
 3. **実 Fediverse 連合確認**:
-   - Mastodon や Misskey から `@yourname@solilu.example.com` を検索・フォローし、自動承認（`Accept`）されること、`solilu` からの新規投稿・自己ツリー・画像・動画・編集（※ Mastodon 等 `Update(Note)` 対応サーバーのみ反映）・削除・アンフォローが正常に届くことを確認。
-   - 外部からのリプライやリアクションを送っても `solilu` 画面に表示されないこと（ログ上は `202 Accepted` で破棄）を確認。
+   - Mastodon や Misskey から `@yourname@solilu.example.com` を検索・フォロー（またはプロフィールカードのリモートフォロー導線からフォロー）し、設定した受付ポリシーどおりに承認されること、`solilu` からの新規投稿・自己ツリー・画像・動画・編集（※ Mastodon 等 `Update(Note)` 対応サーバーのみ反映）・削除・アンフォローが正常に届くことを確認。
+   - 外部からのリプライや DM は保存・表示されず `202 Accepted` で破棄されること、いいね／絵文字リアクションは設定に応じて匿名カウントのみ集計されること（誰がいいねしたかやリモート絵文字画像は保存・表示されない）を確認。
 
 日常のアップデート・ログ確認・退役手順は [運用・アップデート・退役ガイド](./operations.md) を参照してください。
