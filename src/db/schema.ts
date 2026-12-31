@@ -156,6 +156,8 @@ export const posts = pgTable(
   },
   (table) => [
     index("posts_published_at_idx").on(table.publishedAt),
+    index("posts_published_at_id_idx").on(table.publishedAt.desc(), table.id.desc()),
+    index("posts_hashtags_gin_idx").using("gin", table.hashtags),
     index("posts_root_post_id_idx").on(table.rootPostId),
     index("posts_in_reply_to_post_id_idx").on(table.inReplyToPostId),
     index("posts_visibility_idx").on(table.visibility),

@@ -3,12 +3,16 @@
 // collapsible long posts, infinite scroll, SW registration.
 import { getClientMessages } from "../../i18n/client.js";
 import { initPostFormLoadingSpinners, setButtonLoading } from "./button-loading.js";
+import { registerSoliluCore } from "./core-bridge.js";
 import { initLightbox } from "./lightbox.js";
 import {
   closeAllPostMenus,
   initAjaxNavForms,
   initBackRefreshGuard,
   initSmartBackLinks,
+  navigateAfterSubmit,
+  stripFlashQueryParam,
+  submitFormAjax,
 } from "./navigation.js";
 import {
   captureTimelineSnapshotFromDom,
@@ -36,11 +40,22 @@ interface SoliluPublicWindow extends Window {
   __soliluAdminModals?: AdminModalsApi;
 }
 
+registerSoliluCore({
+  getClientMessages,
+  showToast,
+  setButtonLoading,
+  submitFormAjax,
+  navigateAfterSubmit,
+  clearTimelineSnapshot,
+  markTimelinePostCreated,
+});
+
 const cm = getClientMessages();
 initBackRefreshGuard();
 initSmartBackLinks();
 initAjaxNavForms();
 initPostFormLoadingSpinners();
+stripFlashQueryParam();
 initLightbox();
 
 function openDrawer() {
