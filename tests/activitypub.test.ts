@@ -79,12 +79,22 @@ describe("ActivityPub protocol, guardrails, GUI, PWA, and feeds", () => {
       protocols: string[];
       openRegistrations: boolean;
       usage: { users: { total: number }; localPosts: number };
+      metadata?: { nodeName?: string; nodeDescription?: string; themeColor?: string };
     };
     expect(niJson.software.name).toBe("solilu");
     expect(niJson.protocols).toContain("activitypub");
     expect(niJson.openRegistrations).toBe(false);
     expect(niJson.usage.users.total).toBe(1);
     expect(niJson.usage.localPosts).toBe(0);
+    expect(niJson.metadata?.nodeName).toBe("Alice's Solilu");
+    expect(typeof niJson.metadata?.nodeDescription).toBe("string");
+    expect(niJson.metadata?.themeColor).toBe("#22c55e");
+
+    const homeRes = await instance.app.request("https://solilu.example/");
+    expect(homeRes.status).toBe(200);
+    const homeHtml = await homeRes.text();
+    expect(homeHtml).toContain('property="og:site_name" content="Alice&#39;s Solilu"');
+    expect(homeHtml).toContain('property="og:title" content="Alice&#39;s Solilu"');
   });
 
   it("performs content negotiation with Vary: Accept and includes FEP-2c59 webfinger & FEP-5feb flags", async () => {

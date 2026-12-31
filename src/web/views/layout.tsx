@@ -359,6 +359,8 @@ export function Layout({
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
         <title>{fullTitle}</title>
         <meta name="description" content={settings.siteDescription} />
+        <meta property="og:site_name" content={settings.siteName} />
+        <meta property="og:title" content={fullTitle} />
         <meta name="theme-color" content={themeColor} />
         <link rel="manifest" href="/manifest.webmanifest" />
         {hasCustomIcon ? (

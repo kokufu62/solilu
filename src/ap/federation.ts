@@ -249,7 +249,10 @@ export function createAppFederation(
 
   // NodeInfo 2.1
   federation.setNodeInfoDispatcher("/nodeinfo/2.1", async () => {
-    const [actorRow] = await dbCtx.db.select().from(actor).limit(1);
+    const [[actorRow], [settings]] = await Promise.all([
+      dbCtx.db.select().from(actor).limit(1),
+      dbCtx.db.select().from(siteSettings).limit(1),
+    ]);
     const isTombstoned = !actorRow || actorRow.state === "tombstoned";
 
     let localPosts = 0;
@@ -276,6 +279,11 @@ export function createAppFederation(
         },
         localPosts,
         localComments: 0,
+      },
+      metadata: {
+        nodeName: settings?.siteName || "solilu",
+        nodeDescription: settings?.siteDescription || "",
+        themeColor: settings?.themeColor || "#22c55e",
       },
     };
   });
