@@ -889,7 +889,7 @@ if (mobileHeader) {
 
 // Long-post auto-collapsing on timelines: when text exceeds ~15 lines (21rem),
 // collapse text + media together to ~5 lines (7.5rem) with a fade overlay.
-const COLLAPSE_TRIGGER_HEIGHT_REM = 21;
+const COLLAPSE_TRIGGER_FONT_MULTIPLIER = 25;
 
 function initCollapsiblePosts(targets: ParentNode | Element[] = document): void {
   const containers: HTMLElement[] = [];
@@ -914,9 +914,6 @@ function initCollapsiblePosts(targets: ParentNode | Element[] = document): void 
   }
   if (containers.length === 0) return;
 
-  const remPx = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-  const triggerThresholdPx = COLLAPSE_TRIGGER_HEIGHT_REM * remPx;
-
   // Separate DOM reads and writes to avoid forced synchronous reflow per card
   const updates: Array<{
     bodyEl: HTMLElement;
@@ -932,6 +929,9 @@ function initCollapsiblePosts(targets: ParentNode | Element[] = document): void 
     const fadeEl = container.querySelector<HTMLElement>("[data-collapsible-fade]");
     const expandBtn = container.querySelector<HTMLButtonElement>("[data-collapsible-expand]");
     if (!bodyEl || !proseEl || !fadeEl || !expandBtn) continue;
+
+    const proseFontPx = Number.parseFloat(getComputedStyle(proseEl).fontSize) || 15;
+    const triggerThresholdPx = proseFontPx * COLLAPSE_TRIGGER_FONT_MULTIPLIER;
 
     updates.push({
       bodyEl,

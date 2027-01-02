@@ -8,6 +8,13 @@
 
 :root {
   color-scheme: light;
+  --solilu-body-size: 15px;
+  --solilu-font-scale: 1.1111;
+  --solilu-ui-scale: 1.07;
+  --text-xs: calc(0.75rem * var(--solilu-ui-scale));
+  --text-sm: calc(0.875rem * var(--solilu-ui-scale));
+  --text-base: calc(1rem * var(--solilu-ui-scale));
+  --text-lg: calc(1.125rem * var(--solilu-ui-scale));
   --solilu-brand: #22c55e;
   --solilu-bg: color-mix(in srgb, var(--solilu-brand) 4%, #f7faf8);
   --solilu-card: #ffffff;
@@ -24,6 +31,36 @@
   --color-green-800: color-mix(in srgb, var(--solilu-brand) 52%, black);
   --color-green-900: color-mix(in srgb, var(--solilu-brand) 38%, black);
   --color-green-950: color-mix(in srgb, var(--solilu-brand) 26%, black);
+}
+
+:root[data-font-size="xs"] {
+  --solilu-body-size: 12px;
+  --solilu-font-scale: 0.8889;
+  --solilu-ui-scale: 0.92;
+}
+
+:root[data-font-size="sm"] {
+  --solilu-body-size: 13.5px;
+  --solilu-font-scale: 1;
+  --solilu-ui-scale: 1;
+}
+
+:root[data-font-size="md"] {
+  --solilu-body-size: 15px;
+  --solilu-font-scale: 1.1111;
+  --solilu-ui-scale: 1.07;
+}
+
+:root[data-font-size="lg"] {
+  --solilu-body-size: 16.5px;
+  --solilu-font-scale: 1.2222;
+  --solilu-ui-scale: 1.13;
+}
+
+:root[data-font-size="xl"] {
+  --solilu-body-size: 18px;
+  --solilu-font-scale: 1.3333;
+  --solilu-ui-scale: 1.18;
 }
 
 :root[data-theme="dark"] {
@@ -115,11 +152,35 @@
 @layer base {
   body {
     background-color: var(--solilu-bg);
-    @apply text-[13.5px] text-stone-700 antialiased selection:bg-green-200 selection:text-stone-700;
+    font-size: var(--solilu-body-size);
+    @apply text-stone-700 antialiased selection:bg-green-200 selection:text-stone-700;
   }
 }
 
 @layer components {
+  .solilu-text-body {
+    font-size: var(--solilu-body-size);
+  }
+
+  .solilu-text-nav {
+    font-size: calc(13px * var(--solilu-font-scale));
+  }
+
+  .solilu-text-title {
+    font-size: calc(14.5px * var(--solilu-font-scale));
+  }
+
+  .solilu-text-bio {
+    font-size: calc(12px * var(--solilu-font-scale));
+  }
+
+  .solilu-text-label {
+    font-size: calc(11.5px * var(--solilu-ui-scale));
+  }
+
+  .solilu-text-meta {
+    font-size: calc(11px * var(--solilu-ui-scale));
+  }
   .solilu-surface {
     background-color: var(--solilu-bg);
   }
@@ -204,7 +265,7 @@
     background-color: var(--solilu-card);
     border: 1px solid var(--color-green-200);
     color: var(--color-stone-700);
-    font-size: 12.5px;
+    font-size: calc(12.5px * var(--solilu-ui-scale));
     font-weight: 600;
     line-height: 1.25;
     max-width: calc(100vw - 2rem);
@@ -392,7 +453,7 @@
   }
 
   .solilu-post-collapsed {
-    max-height: 7.5rem;
+    max-height: calc(var(--solilu-body-size, 15px) * 8.9);
     overflow: hidden;
     overflow: clip;
   }
@@ -473,6 +534,10 @@
   :root[data-theme="system"] .solilu-select {
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23a6a29c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 8 4 4 4-4'/%3E%3C/svg%3E");
   }
+}
+
+.prose-solilu {
+  font-size: var(--solilu-body-size);
 }
 
 .prose-solilu > :first-child {

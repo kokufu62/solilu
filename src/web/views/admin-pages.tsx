@@ -35,7 +35,7 @@ export function AdminLoginPage({ settings }: { settings: SiteSettingsRow }) {
         <button
           id="btn-passkey-login"
           type="button"
-          class="mt-4 w-full cursor-pointer rounded-full bg-green-500 px-4 py-2.5 text-[13px] font-semibold text-white shadow-xs transition hover:bg-green-600 active:scale-[0.98]"
+          class="solilu-text-nav mt-4 w-full cursor-pointer rounded-full bg-green-500 px-4 py-2.5 font-semibold text-white shadow-xs transition hover:bg-green-600 active:scale-[0.98]"
         >
           {t.loginWithPasskey}
         </button>
@@ -163,7 +163,7 @@ function FormattingToolbarAndPreview({ locale }: { locale: string }) {
         class="solilu-preview-striped hidden rounded-xl px-3.5 py-2.5"
       >
         <div class="mb-1 text-[10px] font-semibold tracking-wider text-green-700">PREVIEW</div>
-        <div id="composer-preview-body" class="prose-solilu text-[13.5px] text-stone-700" />
+        <div id="composer-preview-body" class="prose-solilu text-stone-700" />
       </div>
     </div>
   );
@@ -313,7 +313,7 @@ export function AdminComposePage({
             aria-describedby="composer-length-warning"
             placeholder={t.contentPlaceholder}
             aria-label={t.contentAriaLabel}
-            class="solilu-air-input w-full rounded-xl border border-green-200 px-3.5 py-2.5 text-[14px] leading-relaxed text-stone-700 placeholder:text-stone-400 focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-200"
+            class="solilu-air-input solilu-text-body w-full rounded-xl border border-green-200 px-3.5 py-2.5 leading-relaxed text-stone-700 placeholder:text-stone-400 focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-200"
           />
           <p
             id="composer-length-warning"
@@ -707,7 +707,7 @@ export function AdminEditPostPage({
             data-max-length={MAX_POST_MARKDOWN_LEN}
             aria-describedby="composer-length-warning"
             aria-label={t.contentAriaLabel}
-            class="solilu-air-input w-full rounded-xl border border-green-200 px-3.5 py-2.5 text-[14px] text-stone-700 focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-200"
+            class="solilu-air-input solilu-text-body w-full rounded-xl border border-green-200 px-3.5 py-2.5 text-stone-700 focus:border-green-500 focus:outline-none focus:ring-2 focus:ring-green-200"
           >
             {post.contentMarkdown}
           </textarea>

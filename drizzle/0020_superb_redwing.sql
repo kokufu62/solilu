@@ -1,0 +1,1 @@
+ALTER TABLE "site_settings" ADD COLUMN "font_size" text DEFAULT 'md' NOT NULL;

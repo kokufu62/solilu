@@ -143,6 +143,18 @@ export function bindAdminSettingsControls(): void {
     });
   }
 
+  // Font size (xs / sm / md / lg / xl) live preview in Site Settings
+  const fontSizeSelect = document.getElementById("input-font-size") as HTMLSelectElement | null;
+  if (fontSizeSelect && fontSizeSelect.dataset.bound !== "1") {
+    fontSizeSelect.dataset.bound = "1";
+    fontSizeSelect.addEventListener("change", () => {
+      const val = fontSizeSelect.value;
+      if (val === "xs" || val === "sm" || val === "md" || val === "lg" || val === "xl") {
+        document.documentElement.dataset.fontSize = val;
+      }
+    });
+  }
+
   // Instant local image preview for profile avatar / header / icon file inputs
   document.querySelectorAll<HTMLInputElement>("input[type='file'][data-preview-img]").forEach((input) => {
     if (input.dataset.bound === "1") return;
@@ -248,6 +260,7 @@ export function initAdminUnsavedBar(): () => void {
   let initialThemeColor =
     document.documentElement.style.getPropertyValue("--solilu-brand").trim() || "#22c55e";
   let initialColorMode = document.documentElement.dataset.theme || "system";
+  let initialFontSize = document.documentElement.dataset.fontSize || "md";
 
   const setBarBusy = (busy: boolean) => {
     isBarSaving = busy;
@@ -291,6 +304,18 @@ export function initAdminUnsavedBar(): () => void {
       document.documentElement.dataset.theme = restoredMode;
     }
 
+    const fontSizeSelect = document.getElementById("input-font-size") as HTMLSelectElement | null;
+    const restoredFontSize = fontSizeSelect?.value || initialFontSize;
+    if (
+      restoredFontSize === "xs" ||
+      restoredFontSize === "sm" ||
+      restoredFontSize === "md" ||
+      restoredFontSize === "lg" ||
+      restoredFontSize === "xl"
+    ) {
+      document.documentElement.dataset.fontSize = restoredFontSize;
+    }
+
     document
       .querySelectorAll<HTMLInputElement>("input[type='file'][data-preview-img]")
       .forEach((input) => {
@@ -327,6 +352,7 @@ export function initAdminUnsavedBar(): () => void {
     initialThemeColor =
       document.documentElement.style.getPropertyValue("--solilu-brand").trim() || "#22c55e";
     initialColorMode = document.documentElement.dataset.theme || "system";
+    initialFontSize = document.documentElement.dataset.fontSize || "md";
 
     const scope = document.querySelector<HTMLElement>('[data-ajax-nav-scope="replace"]') ?? document;
     const forms = Array.from(scope.querySelectorAll<HTMLFormElement>('form[data-dirty-save-form="1"]'));

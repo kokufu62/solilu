@@ -25,6 +25,9 @@ export const siteSettings = pgTable("site_settings", {
     .notNull()
     .default("system"),
   themeColor: text("theme_color").notNull().default("#22c55e"),
+  fontSize: text("font_size", { enum: ["xs", "sm", "md", "lg", "xl"] })
+    .notNull()
+    .default("md"),
   defaultVisibility: text("default_visibility", { enum: ["public", "followers"] })
     .notNull()
     .default("public"),
@@ -277,6 +280,7 @@ export type PostRow = typeof posts.$inferSelect;
 export type PostAttachmentRow = typeof postAttachments.$inferSelect;
 export type PostLikeRow = typeof postLikes.$inferSelect;
 export type FollowPolicy = "auto" | "manual" | "closed";
+export type FontSize = "xs" | "sm" | "md" | "lg" | "xl";
 export type MediaThumbnailSize = "large" | "small";
 export type LikeCountVisibility = "public" | "admin" | "hidden";
 export type FollowerRow = typeof followers.$inferSelect;

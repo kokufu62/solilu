@@ -63,6 +63,7 @@ export function TimelinePage({
   const toggleSortUrl = buildFilterUrl(basePath, filter, { sort: nextSort });
   const timelineSettingsSig = [
     settings.locale,
+    settings.fontSize,
     settings.mediaThumbnailSize,
     settings.expandCwByDefault ? "1" : "0",
     settings.showSensitiveWithoutCw ? "1" : "0",
@@ -320,9 +321,9 @@ export function LegalPage({
     >
       <article class="solilu-air-card border-x-0 border-t-0 bg-white px-4 py-5 sm:rounded-2xl sm:border sm:p-6">
         <header class="solilu-air-divider mb-5 hidden border-b pb-3.5 lg:block">
-          <h1 class="text-[17px] font-bold tracking-tight text-stone-700">{title}</h1>
+          <h1 class="solilu-text-title font-bold tracking-tight text-stone-700">{title}</h1>
         </header>
-        <div class="prose-solilu prose-solilu-doc text-[13.5px] text-stone-700">
+        <div class="prose-solilu prose-solilu-doc text-stone-700">
           {raw(htmlContent)}
         </div>
         <footer class="solilu-air-divider mt-6 flex flex-wrap items-center justify-between gap-3 border-t pt-4 text-xs text-stone-500">

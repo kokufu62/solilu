@@ -42,6 +42,7 @@ export async function getOrDefaultSiteSettings(dbCtx: DatabaseContext): Promise<
     timezone: "Asia/Tokyo",
     colorMode: "system",
     themeColor: "#22c55e",
+    fontSize: "md",
     defaultVisibility: "public",
     mediaThumbnailSize: "large",
     likeCountVisibility: "public",
