@@ -475,25 +475,150 @@
   }
 }
 
+.prose-solilu > :first-child {
+  @apply mt-0;
+}
+
+.prose-solilu > :last-child {
+  @apply mb-0;
+}
+
 .prose-solilu p {
   @apply my-3.5 leading-relaxed break-words;
 }
 
-.prose-solilu p:first-child {
-  @apply mt-0;
-}
-
-.prose-solilu p:last-child {
-  @apply mb-0;
-}
-
 .prose-solilu > br + p,
+.prose-solilu > br + h1,
+.prose-solilu > br + h2,
+.prose-solilu > br + h3,
+.prose-solilu > br + h4,
+.prose-solilu > br + h5,
+.prose-solilu > br + h6,
 .prose-solilu > br + ul,
 .prose-solilu > br + ol,
 .prose-solilu > br + blockquote,
 .prose-solilu > br + pre,
+.prose-solilu > br + table,
 .prose-solilu > br + hr {
   @apply mt-0;
+}
+
+.prose-solilu h1,
+.prose-solilu h2 {
+  margin-top: 1.3em;
+  margin-bottom: 0.5em;
+  padding-bottom: 0.25em;
+  border-bottom: 1px solid var(--solilu-divider);
+  font-size: 1.16em;
+  font-weight: 700;
+  line-height: 1.38;
+  @apply break-words text-stone-700;
+}
+
+.prose-solilu h3 {
+  margin-top: 1.1em;
+  margin-bottom: 0.4em;
+  font-size: 1.06em;
+  font-weight: 700;
+  line-height: 1.4;
+  @apply break-words text-stone-700;
+}
+
+.prose-solilu h4,
+.prose-solilu h5,
+.prose-solilu h6 {
+  margin-top: 0.95em;
+  margin-bottom: 0.35em;
+  font-size: 1em;
+  font-weight: 700;
+  line-height: 1.4;
+  @apply break-words text-stone-700;
+}
+
+.prose-solilu :is(h1, h2, h3, h4, h5, h6) + p,
+.prose-solilu :is(h1, h2, h3, h4, h5, h6) + ul,
+.prose-solilu :is(h1, h2, h3, h4, h5, h6) + ol,
+.prose-solilu :is(h1, h2, h3, h4, h5, h6) + blockquote,
+.prose-solilu :is(h1, h2, h3, h4, h5, h6) + pre,
+.prose-solilu :is(h1, h2, h3, h4, h5, h6) + table {
+  @apply mt-0;
+}
+
+.prose-solilu:where(.prose-solilu-doc) h1,
+.prose-solilu:where(.prose-solilu-doc) h2 {
+  margin-top: 1.55em;
+  margin-bottom: 0.55em;
+  padding-bottom: 0.32em;
+  font-size: 1.12em;
+}
+
+.prose-solilu:where(.prose-solilu-doc) h3 {
+  margin-top: 1.2em;
+  margin-bottom: 0.4em;
+  font-size: 1.04em;
+}
+
+.prose-solilu:where(.prose-solilu-doc) li {
+  @apply my-1.5 leading-relaxed;
+}
+
+.prose-solilu table {
+  display: block;
+  max-width: 100%;
+  width: max-content;
+  overflow-x: auto;
+  border-collapse: separate;
+  border-spacing: 0;
+  border: 1px solid var(--solilu-divider);
+  border-radius: 0.625rem;
+  margin: 0.75em 0;
+  font-size: 0.92em;
+  line-height: 1.5;
+}
+
+.prose-solilu th {
+  white-space: nowrap;
+}
+
+.prose-solilu thead th {
+  background-color: var(--solilu-surface-soft);
+  font-weight: 600;
+  @apply text-stone-700;
+}
+
+.prose-solilu th,
+.prose-solilu td {
+  padding: 0.42em 0.75em;
+  border-right: 1px solid var(--solilu-divider);
+  border-bottom: 1px solid var(--solilu-divider);
+  vertical-align: top;
+  text-align: left;
+}
+
+.prose-solilu th:last-child,
+.prose-solilu td:last-child {
+  border-right: 0;
+}
+
+.prose-solilu tbody tr:last-child td,
+.prose-solilu table > tr:last-child td,
+.prose-solilu thead:last-child tr:last-child th {
+  border-bottom: 0;
+}
+
+.prose-solilu th[align="center"],
+.prose-solilu td[align="center"] {
+  text-align: center;
+}
+
+.prose-solilu th[align="right"],
+.prose-solilu td[align="right"] {
+  text-align: right;
+}
+
+.prose-solilu th[align="left"],
+.prose-solilu td[align="left"] {
+  text-align: left;
 }
 
 .prose-solilu a {

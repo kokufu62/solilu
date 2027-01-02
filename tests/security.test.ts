@@ -13,6 +13,7 @@ import {
 import { getClientIp } from "../src/security/rate-limit.js";
 import {
   extractHashtags,
+  formatHtmlForActivityPub,
   renderMarkdownToSafeHtml,
   sanitizePlainText,
 } from "../src/security/sanitize.js";
@@ -197,6 +198,70 @@ describe("Security: Markdown rendering, hashtag extraction & XSS sanitization", 
     // Caps excessive blank lines safely
     const capped = renderMarkdownToSafeHtml(`A${"\n".repeat(30)}B`, origin);
     expect((capped.match(/<br \/>/g) ?? []).length).toBe(10);
+  });
+
+  it("allows headings with automatic h1-level shift, avoids hashtag collision, and converts headings for ActivityPub", () => {
+    const origin = "https://solilu.example";
+
+    // Starts at ## -> preserves h2/h3 levels without shifting
+    const h2Start = "## Release Notes\n\n### Highlights #solilu\n\nBody text";
+    expect(extractHashtags(h2Start)).toEqual(["solilu"]);
+    const h2Html = renderMarkdownToSafeHtml(h2Start, origin);
+    expect(h2Html).toContain("<h2>Release Notes</h2>");
+    expect(h2Html).toContain(
+      '<h3>Highlights <a href="https://solilu.example/tags/solilu" rel="tag" class="hashtag">#solilu</a></h3>',
+    );
+    expect(h2Html).not.toContain("<h1");
+
+    // Contains # (h1) -> shifts all heading levels down by one so page <h1> stays unique
+    const h1Start = "# Title\n\n## Section\n\n### Detail";
+    expect(extractHashtags(h1Start)).toEqual([]);
+    const h1Html = renderMarkdownToSafeHtml(h1Start, origin);
+    expect(h1Html).toContain("<h2>Title</h2>");
+    expect(h1Html).toContain("<h3>Section</h3>");
+    expect(h1Html).toContain("<h4>Detail</h4>");
+    expect(h1Html).not.toContain("<h1");
+
+    // Code block containing literal <h1> does not trigger heading level shift
+    const withCodeH1 = "## Heading\n\n```html\n<h1>literal</h1>\n```";
+    const withCodeH1Html = renderMarkdownToSafeHtml(withCodeH1, origin);
+    expect(withCodeH1Html).toContain("<h2>Heading</h2>");
+    expect(withCodeH1Html).toContain("&lt;h1&gt;literal&lt;/h1&gt;");
+
+    // ActivityPub fallback turns h1-h6 into bold paragraphs while keeping other markup intact
+    const apHtml = formatHtmlForActivityPub(h2Html);
+    expect(apHtml).not.toContain("<h2");
+    expect(apHtml).not.toContain("<h3");
+    expect(apHtml).toContain("<p><strong>Release Notes</strong></p>");
+    expect(apHtml).toContain(
+      '<p><strong>Highlights <a href="https://solilu.example/tags/solilu" rel="tag" class="hashtag">#solilu</a></strong></p>',
+    );
+    expect(apHtml).toContain("<p>Body text</p>");
+  });
+
+  it("allows GFM tables with whitelisted alignment attributes while stripping XSS payloads", () => {
+    const origin = "https://solilu.example";
+    const md = [
+      "| Name | Count | Note |",
+      "| :--- | :---: | ---: |",
+      "| Alpha | 10 | **bold** |",
+      "",
+      `<table onclick="alert(1)"><tr><td align="center" style="color:red">ok</td><td align="bogus">bad-align</td></tr></table>`,
+    ].join("\n");
+
+    const html = renderMarkdownToSafeHtml(md, origin);
+    expect(html).toContain("<table>");
+    expect(html).toContain("<thead>");
+    expect(html).toContain("<tbody>");
+    expect(html).toContain('<th align="left">Name</th>');
+    expect(html).toContain('<th align="center">Count</th>');
+    expect(html).toContain('<th align="right">Note</th>');
+    expect(html).toContain('<td align="right"><strong>bold</strong></td>');
+    expect(html).toContain('<td align="center">ok</td>');
+    expect(html).toContain("<td>bad-align</td>");
+    expect(html).not.toContain("onclick");
+    expect(html).not.toContain("style=");
+    expect(html).not.toContain("bogus");
   });
 });
 

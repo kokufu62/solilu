@@ -27,7 +27,12 @@ import { normalizeTimezone } from "../i18n/index.js";
 import type { MediaStorage } from "../media/storage.js";
 import { getActiveFollowerRecipients } from "../queue/delivery.js";
 import { hmacActorForLike } from "../security/crypto.js";
-import { extractHashtags, renderMarkdownToSafeHtml, sanitizePlainText } from "../security/sanitize.js";
+import {
+  extractHashtags,
+  formatHtmlForActivityPub,
+  renderMarkdownToSafeHtml,
+  sanitizePlainText,
+} from "../security/sanitize.js";
 import type { AppFederation, FederationContextData } from "./federation.js";
 
 export const MAX_POST_MARKDOWN_LEN = 30_000;
@@ -132,7 +137,7 @@ export function buildNoteFromPost(
     to: isFollowersOnly ? followersUri : PUBLIC_COLLECTION,
     cc: isFollowersOnly ? undefined : followersUri,
     replyTarget: parentPostUri ? new URL(parentPostUri) : undefined,
-    content: post.contentHtml,
+    content: formatHtmlForActivityPub(post.contentHtml),
     summary: hasCw ? post.cwSummary!.trim() : undefined,
     sensitive: isSensitive,
     tags,

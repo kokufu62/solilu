@@ -941,4 +941,40 @@ describe("ActivityPub protocol, guardrails, GUI, PWA, and feeds", () => {
     expect(manifest3.icons[1]?.src).toBe(assetUrl("/icons/icon-512.png"));
     expect(manifest3.icons[2]?.src).toBe(assetUrl("/icons/icon-maskable-512.png"));
   });
+
+  it("renders headings and tables on Web/Atom while converting headings to bold paragraphs in ActivityPub Note JSON-LD", async () => {
+    const md = [
+      "## Release v1.1.0",
+      "",
+      "### Summary",
+      "",
+      "| Item | Status |",
+      "| :--- | :---: |",
+      "| Headings | OK |",
+    ].join("\n");
+
+    const post = await createAndFederatePost(dbCtx, config, instance.federation, {
+      contentMarkdown: md,
+    });
+
+    // Web UI preserves semantic headings and table markup
+    const webRes = await instance.app.request(`https://solilu.example/posts/${post.id}`);
+    expect(webRes.status).toBe(200);
+    const webHtml = await webRes.text();
+    expect(webHtml).toContain("<h2>Release v1.1.0</h2>");
+    expect(webHtml).toContain("<h3>Summary</h3>");
+    expect(webHtml).toContain("<table>");
+
+    // ActivityPub Note converts headings to <p><strong>...</strong></p> for Mastodon/Misskey compatibility
+    const apRes = await instance.app.request(`https://solilu.example/posts/${post.id}`, {
+      headers: { Accept: "application/activity+json" },
+    });
+    expect(apRes.status).toBe(200);
+    const noteJson = (await apRes.json()) as { content?: string };
+    expect(noteJson.content).toContain("<p><strong>Release v1.1.0</strong></p>");
+    expect(noteJson.content).toContain("<p><strong>Summary</strong></p>");
+    expect(noteJson.content).not.toContain("<h2");
+    expect(noteJson.content).not.toContain("<h3");
+    expect(noteJson.content).toContain("<table>");
+  });
 });

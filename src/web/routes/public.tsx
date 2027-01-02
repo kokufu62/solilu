@@ -290,16 +290,42 @@ export function registerPublicRoutes(
     );
   });
 
-  // Strip a leading Markdown heading (# / ##) that duplicates the page title shown in header/h1
-  const stripDuplicateLeadingLegalHeading = (markdown: string, candidateTitles: string[]): string => {
-    const match = markdown.match(/^\s*#{1,2}[ \t]+([^\r\n]+)(?:\r?\n|$)/);
-    if (!match) return markdown;
-    const headingText = match[1]!.replace(/[ \t]+#+\s*$/, "").trim().toLowerCase();
-    const normalizedCandidates = candidateTitles.map((s) => s.trim().toLowerCase()).filter(Boolean);
-    if (normalizedCandidates.includes(headingText)) {
-      return markdown.slice(match[0].length).replace(/^(?:[ \t]*\r?\n)+/, "");
+  // Strip a leading Markdown heading (# / ##) that duplicates the page title shown in header/h1.
+  // For backwards compatibility with older default templates (which began with ## Title followed by ### sections),
+  // promote ###+ headings by one level when the remaining document has no # / ## headings.
+  const prepareLegalMarkdown = (markdown: string, candidateTitles: string[]): string => {
+    let body = markdown;
+    const match = body.match(/^\s*#{1,2}[ \t]+([^\r\n]+)(?:\r?\n|$)/);
+    let strippedLeading = false;
+    if (match) {
+      const headingText = match[1]!.replace(/[ \t]+#+\s*$/, "").trim().toLowerCase();
+      const normalizedCandidates = candidateTitles.map((s) => s.trim().toLowerCase()).filter(Boolean);
+      if (normalizedCandidates.includes(headingText)) {
+        body = body.slice(match[0].length).replace(/^(?:[ \t]*\r?\n)+/, "");
+        strippedLeading = true;
+      }
     }
-    return markdown;
+
+    if (strippedLeading) {
+      const segments = body.split(/(```[\s\S]*?```)/g);
+      const hasH1OrH2 = segments.some(
+        (seg, idx) => idx % 2 === 0 && /^[ \t]*#{1,2}[ \t]+/m.test(seg),
+      );
+      const hasH3Plus = segments.some(
+        (seg, idx) => idx % 2 === 0 && /^[ \t]*#{3,6}[ \t]+/m.test(seg),
+      );
+      if (!hasH1OrH2 && hasH3Plus) {
+        body = segments
+          .map((seg, idx) =>
+            idx % 2 === 1
+              ? seg
+              : seg.replace(/^([ \t]*)#(#{2,5}[ \t]+)/gm, "$1$2"),
+          )
+          .join("");
+      }
+    }
+
+    return body;
   };
 
   // Legal pages (required by SPEC.md Section 2)
@@ -316,7 +342,7 @@ export function registerPublicRoutes(
     }
     const t = getMessages(settings.locale);
     const html = renderMarkdownToSafeHtml(
-      stripDuplicateLeadingLegalHeading(settings.aboutMarkdown, [
+      prepareLegalMarkdown(settings.aboutMarkdown, [
         t.aboutPageTitle,
         t.aboutNav,
         "About This Site",
@@ -353,7 +379,7 @@ export function registerPublicRoutes(
     }
     const t = getMessages(settings.locale);
     const html = renderMarkdownToSafeHtml(
-      stripDuplicateLeadingLegalHeading(settings.privacyMarkdown, [
+      prepareLegalMarkdown(settings.privacyMarkdown, [
         t.privacyPageTitle,
         t.privacyNav,
         "Privacy Policy",

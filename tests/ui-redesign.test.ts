@@ -375,18 +375,43 @@ describe("Issue #32 UI brush-up: Air redesign, floating modals, profile auto-lin
     expect(tagPageHtml).toContain('data-header-back-link="true"');
     expect(tagPageHtml).not.toContain('data-smart-back="timeline"');
 
-    // About & Privacy pages strip duplicate leading Markdown heading while preserving body
+    // About & Privacy pages render structured h2 headings, prose-solilu-doc, and cross-links
     const aboutHtml = await (await instance.app.request("https://ui.solilu.example/about")).text();
     expect(aboutHtml).toContain('data-header-back-link="true" data-smart-back="timeline"');
-    const aboutBodyMatch = /<div class="prose-solilu[^>]*>([\s\S]*?)<\/div>/.exec(aboutHtml);
+    const aboutBodyMatch = /<div class="prose-solilu prose-solilu-doc[^>]*>([\s\S]*?)<\/div>/.exec(
+      aboutHtml,
+    );
     expect(aboutBodyMatch?.[1]?.trimStart().startsWith("<p>")).toBe(true);
+    expect(aboutBodyMatch?.[1]).toContain("<h2>連合ポリシー・機能制限</h2>");
+    expect(aboutHtml).toContain('href="/privacy"');
 
     const privacyHtml = await (
       await instance.app.request("https://ui.solilu.example/privacy")
     ).text();
     expect(privacyHtml).toContain('data-header-back-link="true" data-smart-back="timeline"');
-    const privacyBodyMatch = /<div class="prose-solilu[^>]*>([\s\S]*?)<\/div>/.exec(privacyHtml);
-    expect(privacyBodyMatch?.[1]?.trimStart().startsWith("プライバシーポリシー")).toBe(false);
+    const privacyBodyMatch =
+      /<div class="prose-solilu prose-solilu-doc[^>]*>([\s\S]*?)<\/div>/.exec(privacyHtml);
+    expect(privacyBodyMatch?.[1]?.trimStart().startsWith("<h2>1. 取得する情報と利用目的</h2>")).toBe(
+      true,
+    );
+    expect(privacyHtml).toContain('href="/about"');
+
+    // Backwards compatibility: legacy templates starting with ## Title followed by ### sections
+    // strip the duplicate leading heading and promote ### sections to <h2>
+    await dbCtx.db
+      .update(siteSettings)
+      .set({
+        privacyMarkdown: "## プライバシーポリシー\n\n### 1. 旧セクション\n本文\n\n#### 1.1 詳細",
+      })
+      .where(eq(siteSettings.id, 1));
+    const legacyPrivacyHtml = await (
+      await instance.app.request("https://ui.solilu.example/privacy")
+    ).text();
+    const legacyBodyMatch =
+      /<div class="prose-solilu prose-solilu-doc[^>]*>([\s\S]*?)<\/div>/.exec(legacyPrivacyHtml);
+    expect(legacyBodyMatch?.[1]).not.toContain("プライバシーポリシー");
+    expect(legacyBodyMatch?.[1]).toContain("<h2>1. 旧セクション</h2>");
+    expect(legacyBodyMatch?.[1]).toContain("<h3>1.1 詳細</h3>");
   });
 
   it("supports adding, removing, and updating ALT on attachments when editing a post", async () => {
