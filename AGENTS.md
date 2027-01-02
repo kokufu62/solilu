@@ -15,7 +15,7 @@
   - 画像: `sharp`（EXIF/GPS/XMP/IPTC 完全除去 + WebP 化 + BlurHash 生成、上限 10 MiB）
   - 動画: Pure TypeScript の MP4 / WebM 無劣化サニタイザー（`src/media/video-mp4.ts` / `src/media/video-webm.ts`、外部バイナリ不要、上限 100 MiB）＋クライアント側 1 フレーム目ポスター抽出
   - ストレージ: Google Cloud Storage (`gcs`) またはローカルディスク (`local`、HTTP Range `206 Partial Content` 対応)
-- **非同期配信キュー**: Google Cloud Tasks (`cloud-tasks`、本番必須・70 KiB 超ペイロードの Fedify KV 自動オフロード対応) またはローカルインメモリキュー (`local`、開発/テスト専用)
+- **非同期配信キュー**: Google Cloud Tasks (`cloud-tasks`、連合 ON 本番必須・70 KiB 超ペイロードの Fedify KV 自動オフロード対応)、`none`（連合 OFF 専用本番構成用 no-op キュー）、またはローカルインメモリキュー (`local`、開発/テスト専用)
 - **ロギング**: LogTape (`src/logging.ts`)。本番（`NODE_ENV=production` / `K_SERVICE`）では Cloud Logging 互換の単一行 JSON を出力し、Cloud Run と重複する Fedify HTTP ログや日常的なリモート 404/410 ノイズを抑制（`LOG_FORMAT=json|text` で切替可能、`AsyncLocalStorage` 必須）。
 - **認証**: WebAuthn / Passkey (`@simplewebauthn/server` + `@simplewebauthn/browser`) + セキュア Cookie + CSRF トークン + Origin 検証
 - **フロントエンド**: Hono JSX（SSR）+ Tailwind CSS v4 + esbuild（クライアントバンドル）+ PWA（Web App Manifest / Service Worker）
@@ -30,7 +30,7 @@
 - `src/i18n/`: サーバー側（`index.ts`）・クライアント側（`client.ts`）の多言語メッセージ（`ja` / `en`）および既定の法的ページテンプレート
 - `src/logging.ts`: LogTape 設定・Cloud Logging 単一行 JSON シンク
 - `src/media/`: 画像・動画プロセッサ（`processor.ts`, `video-mp4.ts`, `video-webm.ts`）とストレージ抽象化（`storage.ts`）
-- `src/queue/`: Cloud Tasks（KV オフロード含む、`cloud-tasks.ts`）と配送失敗サーキットブレーカー（`delivery.ts`）
+- `src/queue/`: Cloud Tasks（KV オフロード含む、`cloud-tasks.ts`）、no-op キュー（`noop-queue.ts`）、および配送失敗サーキットブレーカー（`delivery.ts`）
 - `src/security/`: 暗号化・HMAC（`crypto.ts`）、Markdown/HTML サニタイズ（`sanitize.ts`）、レート制限、SSRF 防御
 - `src/web/`: ルート（`routes/public.tsx`, `routes/admin.tsx`, `routes/feed.ts`, `routes/pwa.ts`, `routes/internal.ts`）、JSX ビュー（`views/`）、クライアント JS（`client/`: `public-client.ts`, `admin-client.ts`, `lightbox.ts`, `navigation.ts`, `button-loading.ts`, `toast.ts`）、自動アセットハッシュ（`assets.ts`）、CSS（`styles/`）
 - `drizzle/`: Drizzle 生成 SQL マイグレーション
@@ -72,7 +72,7 @@
    - 管理画面のすべての状態変更エンドポイント（POST 等）は `requireAdminAuth` と `verifyCsrfRequest`（CSRF トークン + `Origin` 一致）を必須とする。
    - リダイレクト先 `returnTo` は必ず `sanitizeReturnTo` で相対パス検証する。
 9. **本番環境の必須制約**:
-   - 本番（`NODE_ENV=production`）ではインメモリキューや PGlite を禁止し、`QUEUE_BACKEND=cloud-tasks`・PostgreSQL・`https://` 固定 `APP_ORIGIN` を強制する（`src/config.ts` のガードを維持）。
+   - 本番（`NODE_ENV=production`）ではインメモリキューや PGlite を禁止し、`QUEUE_BACKEND=cloud-tasks` または `none`（連合 OFF 専用）・PostgreSQL・`https://` 固定 `APP_ORIGIN` を強制する（`src/config.ts` のガードを維持）。
 
 ---
 
