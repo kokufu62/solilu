@@ -33,6 +33,7 @@ export interface LayoutProps {
   filter?: MenuFilterState;
   searchAction?: string;
   followBadgeCount?: number;
+  federationActive?: boolean;
   headerTitle?: string;
   showHeaderIcon?: boolean;
   showHeaderBackButton?: boolean;
@@ -52,6 +53,7 @@ export function Layout({
   filter = { q: "", from: "", to: "", sort: "desc" },
   searchAction = "/",
   followBadgeCount = 0,
+  federationActive = settings.federationEnabled,
   headerTitle,
   showHeaderIcon = false,
   showHeaderBackButton = true,
@@ -77,7 +79,8 @@ export function Layout({
   const enableFloatingCompose = Boolean(
     isAdmin && csrfToken && activeNav !== "compose" && actorRow?.state === "active",
   );
-  const unreadFollowBadge = isAdmin && followBadgeCount > 0 ? followBadgeCount : 0;
+  const unreadFollowBadge =
+    isAdmin && federationActive && followBadgeCount > 0 ? followBadgeCount : 0;
   const unreadFollowBadgeLabel = unreadFollowBadge > 99 ? "99+" : String(unreadFollowBadge);
   const hasAdvancedFilter = Boolean(filter.from || filter.to || filter.sort === "asc");
   const hasAnyFilter = Boolean(filter.q || hasAdvancedFilter);
@@ -252,7 +255,14 @@ export function Layout({
       </section>
 
       {/* Operator Profile Card */}
-      {actorRow && origin && <ProfileCard actorRow={actorRow} origin={origin} locale={locale} />}
+      {actorRow && origin && (
+        <ProfileCard
+          actorRow={actorRow}
+          origin={origin}
+          locale={locale}
+          federationActive={federationActive}
+        />
+      )}
 
       {/* Navigation & Admin links */}
       <nav aria-label={t.siteMenu} class="solilu-air-card rounded-2xl p-2">
@@ -353,7 +363,12 @@ export function Layout({
   return (
     <>
       {raw("<!DOCTYPE html>")}
-      <html lang={locale} data-theme={colorMode} style={`--solilu-brand: ${themeColor}`}>
+      <html
+        lang={locale}
+        data-theme={colorMode}
+        data-federation={federationActive ? "on" : "off"}
+        style={`--solilu-brand: ${themeColor}`}
+      >
       <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -559,13 +574,22 @@ export function Layout({
         )}
 
         {/* Shared Follow Modal */}
-        {actorRow && origin && actorRow.state === "active" && actorRow.followPolicy !== "closed" && (
-          <FollowModal actorRow={actorRow} origin={origin} locale={locale} />
-        )}
+        {federationActive &&
+          actorRow &&
+          origin &&
+          actorRow.state === "active" &&
+          actorRow.followPolicy !== "closed" && (
+            <FollowModal actorRow={actorRow} origin={origin} locale={locale} />
+          )}
 
         {/* Shared Unified Floating Composer Modal (Create / Reply / Edit) for logged-in operator */}
         {enableFloatingCompose && csrfToken && (
-          <FloatingComposeModal settings={settings} csrfToken={csrfToken} returnTo={returnTo} />
+          <FloatingComposeModal
+            settings={settings}
+            csrfToken={csrfToken}
+            returnTo={returnTo}
+            federationActive={federationActive}
+          />
         )}
         {isAdmin && <FloatingAltModal locale={locale} />}
 

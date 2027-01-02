@@ -292,9 +292,15 @@ async function refreshReplaceScopeInPlace(redirectUrl: string): Promise<boolean>
     const nextScope = doc.querySelector<HTMLElement>('[data-ajax-nav-scope="replace"]');
     if (!nextScope) return false;
 
-    // If locale changed, do a clean navigation so cached client-side i18n strings refresh too
+    // If locale or federation mode changed, do a clean navigation so sidebar, modals, and i18n refresh cleanly
     const nextHtml = doc.documentElement;
     if (nextHtml.lang && nextHtml.lang !== document.documentElement.lang) {
+      return false;
+    }
+    if (
+      nextHtml.dataset.federation &&
+      nextHtml.dataset.federation !== document.documentElement.dataset.federation
+    ) {
       return false;
     }
     const nextTheme = nextHtml.dataset.theme;

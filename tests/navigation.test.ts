@@ -230,7 +230,7 @@ describe("Navigation, history-clean AJAX POSTs, and performance optimizations", 
     expect(anonHome.status).toBe(200);
     const anonHtml = await anonHome.text();
     expect(anonHtml).toContain('<script type="speculationrules">');
-    expect(anonHtml).toContain('data-tl-settings="ja|large|0|0|public"');
+    expect(anonHtml).toContain('data-tl-settings="ja|large|0|0|public|1"');
     expect(anonHtml).not.toContain("data-tl-csrf=");
     expect(anonHtml).not.toContain(`rel="prefetch" href="${adminScriptUrl}"`);
 
@@ -241,7 +241,7 @@ describe("Navigation, history-clean AJAX POSTs, and performance optimizations", 
     expect(adminHome.status).toBe(200);
     const adminHomeHtml = await adminHome.text();
     expect(adminHomeHtml).toContain(`rel="prefetch" href="${adminScriptUrl}"`);
-    expect(adminHomeHtml).toContain('data-tl-settings="ja|large|0|0|public"');
+    expect(adminHomeHtml).toContain('data-tl-settings="ja|large|0|0|public|1"');
     expect(adminHomeHtml).toContain(`data-tl-csrf="${csrfToken}"`);
     expect(adminHomeHtml).toContain('data-ajax-nav="back"');
 

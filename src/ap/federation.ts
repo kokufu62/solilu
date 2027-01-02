@@ -34,6 +34,7 @@ import { and, count, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { Temporal } from "temporal-polyfill";
 import { uuidv7 } from "uuidv7";
 import type { AppConfig } from "../config.js";
+import { isFederationActive } from "../config.js";
 import type { DatabaseContext } from "../db/index.js";
 import {
   actor,
@@ -55,6 +56,7 @@ import {
   recordPermanentDeliveryFailure,
 } from "../queue/delivery.js";
 import { LocalDevMessageQueue } from "../queue/local-queue.js";
+import { NoopMessageQueue } from "../queue/noop-queue.js";
 import {
   decryptSecret,
   hmacActorForLike,
@@ -154,6 +156,18 @@ function wrapHttpsOnlyLoader(inner: DocumentLoader, allowHttp: boolean): Documen
   };
 }
 
+export async function isSiteFederationActive(
+  dbCtx: DatabaseContext,
+  config: Pick<AppConfig, "QUEUE_BACKEND">,
+): Promise<boolean> {
+  if (config.QUEUE_BACKEND === "none") return false;
+  const [row] = await dbCtx.db
+    .select({ federationEnabled: siteSettings.federationEnabled })
+    .from(siteSettings)
+    .limit(1);
+  return isFederationActive(row?.federationEnabled ?? true, config);
+}
+
 export function createAppFederation(
   dbCtx: DatabaseContext,
   config: AppConfig,
@@ -171,6 +185,8 @@ export function createAppFederation(
     queue = options.queue;
   } else if (config.QUEUE_BACKEND === "cloud-tasks") {
     queue = createCloudTasksQueueFromConfig(config, dbCtx.kv);
+  } else if (config.QUEUE_BACKEND === "none") {
+    queue = new NoopMessageQueue();
   } else {
     localQueue = new LocalDevMessageQueue({
       autoProcess: options.autoProcessLocalQueue ?? true,
@@ -841,6 +857,7 @@ export async function federateActorProfileUpdate(
   config: AppConfig,
   federation: AppFederation,
 ): Promise<void> {
+  if (!(await isSiteFederationActive(dbCtx, config))) return;
   const [actorRow] = await dbCtx.db.select().from(actor).limit(1);
   if (!actorRow || actorRow.state !== "active") return;
 
@@ -882,6 +899,7 @@ async function sendFollowResponseActivity(
     followActivityId?: string | null;
   },
 ): Promise<void> {
+  if (!(await isSiteFederationActive(dbCtx, config))) return;
   const [actorRow] = await dbCtx.db.select().from(actor).limit(1);
   if (!actorRow || actorRow.state !== "active") return;
 

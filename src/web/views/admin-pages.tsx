@@ -48,14 +48,23 @@ export function AdminSetupPage({
   settings,
   token,
   valid,
+  queueBackendNone = false,
+  federationActive = settings.federationEnabled && !queueBackendNone,
 }: {
   settings: SiteSettingsRow;
   token: string;
   valid: boolean;
+  queueBackendNone?: boolean;
+  federationActive?: boolean;
 }) {
   const t = getMessages(settings.locale);
   return (
-    <Layout title={t.setupTitle} settings={settings} includeAdminScript>
+    <Layout
+      title={t.setupTitle}
+      settings={settings}
+      federationActive={federationActive}
+      includeAdminScript
+    >
       <section class="solilu-air-card mx-auto mt-6 max-w-sm rounded-2xl bg-white p-6">
         <h1 class="text-base font-bold text-stone-700">{t.setupHeading}</h1>
         {!valid ? (
@@ -65,7 +74,7 @@ export function AdminSetupPage({
             {t.setupInvalidPost}
           </p>
         ) : (
-          <div class="mt-4 space-y-3">
+          <div class="mt-4 space-y-3.5">
             <input
               id="setup-passkey-label"
               type="text"
@@ -74,6 +83,25 @@ export function AdminSetupPage({
               maxLength={60}
               class="solilu-air-input w-full rounded-xl px-3.5 py-2 text-sm text-stone-700"
             />
+            <div class="rounded-xl bg-green-50/45 px-3.5 py-2.5">
+              <label
+                class={`flex items-start gap-2 text-xs font-medium text-stone-700 ${
+                  queueBackendNone ? "cursor-not-allowed opacity-70" : "cursor-pointer"
+                }`}
+              >
+                <input
+                  id="setup-federation-enabled"
+                  type="checkbox"
+                  checked={federationActive}
+                  disabled={queueBackendNone}
+                  class="mt-0.5 shrink-0 accent-green-600"
+                />
+                <span>{t.federationEnabledLabel}</span>
+              </label>
+              <p class="mt-1.5 text-[11px] leading-relaxed text-stone-500">
+                {queueBackendNone ? t.federationQueueNoneNotice : t.federationDisabledHint}
+              </p>
+            </div>
             <div id="auth-status" class="hidden rounded-xl p-3 text-xs" />
             <button
               id="btn-passkey-setup"
@@ -153,6 +181,7 @@ export function AdminComposePage({
   csrfToken,
   flashMessage,
   followBadgeCount = 0,
+  federationActive = settings.federationEnabled,
 }: {
   settings: SiteSettingsRow;
   actorRow: ActorRow;
@@ -162,9 +191,11 @@ export function AdminComposePage({
   csrfToken: string;
   flashMessage?: string;
   followBadgeCount?: number;
+  federationActive?: boolean;
 }) {
   const t = getMessages(settings.locale);
   const initialVisibility = replyTarget ? replyTarget.visibility : settings.defaultVisibility;
+  const restrictedVisibilityLabel = federationActive ? t.visibilityFollowers : t.visibilityPrivate;
 
   return (
     <Layout
@@ -178,6 +209,7 @@ export function AdminComposePage({
       includeAdminScript
       activeNav="compose"
       followBadgeCount={followBadgeCount}
+      federationActive={federationActive}
     >
       <div class="px-3 py-2.5 sm:px-0 sm:pt-0 sm:pb-2.5">
         <a
@@ -367,7 +399,7 @@ export function AdminComposePage({
                   {t.visibilityPublic}
                 </option>
                 <option value="followers" selected={initialVisibility === "followers"}>
-                  {t.visibilityFollowers}
+                  {restrictedVisibilityLabel}
                 </option>
               </select>
 
@@ -435,6 +467,8 @@ export function AdminSettingsPage({
   csrfToken,
   flashMessage,
   followBadgeCount = 0,
+  federationActive = settings.federationEnabled,
+  queueBackendNone = false,
 }: {
   settings: SiteSettingsRow;
   actorRow: ActorRow;
@@ -450,6 +484,8 @@ export function AdminSettingsPage({
   csrfToken: string;
   flashMessage?: string;
   followBadgeCount?: number;
+  federationActive?: boolean;
+  queueBackendNone?: boolean;
 }) {
   const currentLocale = normalizeLocale(settings.locale);
   const currentTimezone = normalizeTimezone(settings.timezone);
@@ -458,6 +494,7 @@ export function AdminSettingsPage({
     ? COMMON_TIMEZONES
     : [currentTimezone, ...COMMON_TIMEZONES];
   const newFollowerSet = new Set(newFollowerActorUris);
+  const preservedFollowerCount = followerStats.active + followerStats.dead;
   const openAdvanced = Boolean(
     flashMessage &&
       (flashMessage.includes("Passkey") ||
@@ -483,6 +520,7 @@ export function AdminSettingsPage({
       includeAdminScript
       activeNav="admin"
       followBadgeCount={followBadgeCount}
+      federationActive={federationActive}
     >
       <div
         data-ajax-nav-scope="replace"
@@ -511,16 +549,18 @@ export function AdminSettingsPage({
           </div>
         )}
 
-        <FollowersSettingsSection
-          locale={currentLocale}
-          actorRow={actorRow}
-          followerStats={followerStats}
-          followerList={followerList}
-          pendingRequests={pendingRequests}
-          newFollowerCount={newFollowerCount}
-          newFollowerSet={newFollowerSet}
-          csrfToken={csrfToken}
-        />
+        {federationActive && (
+          <FollowersSettingsSection
+            locale={currentLocale}
+            actorRow={actorRow}
+            followerStats={followerStats}
+            followerList={followerList}
+            pendingRequests={pendingRequests}
+            newFollowerCount={newFollowerCount}
+            newFollowerSet={newFollowerSet}
+            csrfToken={csrfToken}
+          />
+        )}
 
         <ProfileSettingsSection
           locale={currentLocale}
@@ -533,6 +573,7 @@ export function AdminSettingsPage({
           currentLocale={currentLocale}
           currentTimezone={currentTimezone}
           timezoneOptions={timezoneOptions}
+          federationActive={federationActive}
           csrfToken={csrfToken}
         />
 
@@ -542,6 +583,9 @@ export function AdminSettingsPage({
           locale={currentLocale}
           actorRow={actorRow}
           openAdvanced={openAdvanced}
+          federationActive={federationActive}
+          queueBackendNone={queueBackendNone}
+          preservedFollowerCount={preservedFollowerCount}
           registeredPasskeys={registeredPasskeys}
           blocked={blocked}
           blockedActorList={blockedActorList}
@@ -593,6 +637,7 @@ export function AdminEditPostPage({
   returnTo = "/",
   csrfToken,
   followBadgeCount = 0,
+  federationActive = settings.federationEnabled,
 }: {
   settings: SiteSettingsRow;
   actorRow?: ActorRow | null;
@@ -601,6 +646,7 @@ export function AdminEditPostPage({
   returnTo?: string;
   csrfToken: string;
   followBadgeCount?: number;
+  federationActive?: boolean;
 }) {
   const t = getMessages(settings.locale);
   return (
@@ -615,6 +661,7 @@ export function AdminEditPostPage({
       includeAdminScript
       activeNav="compose"
       followBadgeCount={followBadgeCount}
+      federationActive={federationActive}
     >
       <div class="px-3 py-2.5 sm:px-0 sm:pt-0 sm:pb-2.5">
         <a

@@ -38,6 +38,7 @@ export interface ClientMessages {
   replyBannerPrefix: string;
   visibilityPublicLabel: string;
   visibilityFollowersLabel: string;
+  visibilityPrivateLabel: string;
   likePost: string;
   unlikePost: string;
   likesCount: (count: number) => string;
@@ -88,6 +89,7 @@ const JA_CLIENT: ClientMessages = {
   replyBannerPrefix: "スレッド返信: ",
   visibilityPublicLabel: "パブリック",
   visibilityFollowersLabel: "フォロワー限定",
+  visibilityPrivateLabel: "非公開（管理者のみ）",
   likePost: "いいね",
   unlikePost: "いいねを取り消す",
   likesCount: (count) => `${count} 件のいいね`,
@@ -138,6 +140,7 @@ const EN_CLIENT: ClientMessages = {
   replyBannerPrefix: "Reply: ",
   visibilityPublicLabel: "Public",
   visibilityFollowersLabel: "Followers",
+  visibilityPrivateLabel: "Private (Admin only)",
   likePost: "Like",
   unlikePost: "Unlike",
   likesCount: (count) => (count === 1 ? "1 like" : `${count} likes`),

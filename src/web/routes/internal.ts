@@ -1,6 +1,10 @@
 import type { KvKey, Message } from "@fedify/fedify";
 import type { Hono } from "hono";
-import { runWithOutboxDeliveryTracking, type AppFederation } from "../../ap/federation.js";
+import {
+  isSiteFederationActive,
+  runWithOutboxDeliveryTracking,
+  type AppFederation,
+} from "../../ap/federation.js";
 import type { AppConfig } from "../../config.js";
 import type { DatabaseContext } from "../../db/index.js";
 import { actor } from "../../db/schema.js";
@@ -90,6 +94,10 @@ export function registerInternalRoutes(
     if (actorRow?.state === "deleting" && !isDeleteActivityMessage(message)) {
       if (offloadedKvKey) await dbCtx.kv.delete(offloadedKvKey).catch(() => {});
       return c.json({ ok: true, dropped: "deleting" }, 200);
+    }
+    if (actorRow?.state === "active" && !(await isSiteFederationActive(dbCtx, config))) {
+      if (offloadedKvKey) await dbCtx.kv.delete(offloadedKvKey).catch(() => {});
+      return c.json({ ok: true, dropped: "federation_disabled" }, 200);
     }
 
     const outboxInbox = getOutboxInboxUrl(message);

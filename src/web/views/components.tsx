@@ -116,10 +116,12 @@ export function ProfileCard({
   actorRow,
   origin,
   locale = "ja",
+  federationActive = true,
 }: {
   actorRow: ActorRow;
   origin: string;
   locale?: string;
+  federationActive?: boolean;
 }) {
   const t = getMessages(locale);
   const domain = new URL(origin).host;
@@ -154,27 +156,29 @@ export function ProfileCard({
 
         <div class="min-w-0">
           <div class="truncate text-[14px] font-bold text-stone-700">{actorRow.displayName}</div>
-          <div class="mt-0.5 flex items-center gap-1">
-            <p class="truncate font-mono text-[10.5px] text-stone-500">{handle}</p>
-            <button
-              type="button"
-              data-copy-handle={handle}
-              aria-label={t.copyHandleAriaLabel}
-              title={t.copy}
-              class="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-stone-400 transition hover:bg-green-50 hover:text-green-700"
-            >
-              <svg
-                class="h-3 w-3"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
+          {federationActive && (
+            <div class="mt-0.5 flex items-center gap-1">
+              <p class="truncate font-mono text-[10.5px] text-stone-500">{handle}</p>
+              <button
+                type="button"
+                data-copy-handle={handle}
+                aria-label={t.copyHandleAriaLabel}
+                title={t.copy}
+                class="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-stone-400 transition hover:bg-green-50 hover:text-green-700"
               >
-                <rect x="9" y="9" width="13" height="13" rx="2" />
-                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-              </svg>
-            </button>
-          </div>
+                <svg
+                  class="h-3 w-3"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                >
+                  <rect x="9" y="9" width="13" height="13" rx="2" />
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                </svg>
+              </button>
+            </div>
+          )}
         </div>
 
         {summaryHtml && (
@@ -183,7 +187,7 @@ export function ProfileCard({
           </p>
         )}
 
-        {actorRow.state === "active" && actorRow.followPolicy !== "closed" && (
+        {federationActive && actorRow.state === "active" && actorRow.followPolicy !== "closed" && (
           <button
             type="button"
             data-open-dialog="solilu-follow-modal"
@@ -212,6 +216,7 @@ export function PostCard({
   showSensitiveWithoutCw = false,
   mediaThumbnailSize = "large",
   likeCountVisibility = "public",
+  federationActive = true,
   collapseLongPost = false,
   variant = "timeline",
 }: {
@@ -229,6 +234,7 @@ export function PostCard({
   showSensitiveWithoutCw?: boolean;
   mediaThumbnailSize?: MediaThumbnailSize;
   likeCountVisibility?: LikeCountVisibility;
+  federationActive?: boolean;
   collapseLongPost?: boolean;
   variant?: "timeline" | "thread";
 }) {
@@ -242,7 +248,9 @@ export function PostCard({
   const threadReplyCount = post.threadReplyCount ?? 0;
   const likeCount = post.likeCount ?? 0;
   const canShowLikeCount =
-    likeCountVisibility === "public" || (likeCountVisibility === "admin" && isAdmin);
+    federationActive &&
+    (likeCountVisibility === "public" || (likeCountVisibility === "admin" && isAdmin));
+  const restrictedVisibilityLabel = federationActive ? t.followersOnly : t.privateOnly;
 
   let imageCount = 0;
   let videoCount = 0;
@@ -505,14 +513,14 @@ export function PostCard({
           </time>
           {post.visibility === "followers" && (
             <svg
-              aria-label={t.followersOnly}
+              aria-label={restrictedVisibilityLabel}
               class="h-3.5 w-3.5 shrink-0"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
               stroke-width="2"
             >
-              <title>{t.followersOnly}</title>
+              <title>{restrictedVisibilityLabel}</title>
               <rect x="4" y="11" width="16" height="10" rx="2" />
               <path stroke-linecap="round" stroke-linejoin="round" d="M8 11V7a4 4 0 1 1 8 0v4" />
             </svg>
@@ -742,13 +750,16 @@ export function FloatingComposeModal({
   settings,
   csrfToken,
   returnTo = "/",
+  federationActive = settings.federationEnabled,
 }: {
   settings: SiteSettingsRow;
   csrfToken: string;
   returnTo?: string;
+  federationActive?: boolean;
 }) {
   const t = getMessages(settings.locale);
   const defaultVis = settings.defaultVisibility === "followers" ? "followers" : "public";
+  const restrictedVisLabel = federationActive ? t.visibilityFollowers : t.visibilityPrivate;
   return (
     <dialog
       id="solilu-compose-modal"
@@ -760,6 +771,7 @@ export function FloatingComposeModal({
           id="modal-composer-form"
           data-composer-form
           data-default-visibility={defaultVis}
+          data-federation-active={federationActive ? "1" : "0"}
           autocomplete="off"
           method="post"
           action="/admin/posts"
@@ -792,7 +804,7 @@ export function FloatingComposeModal({
                 class="inline-flex cursor-pointer items-center gap-1 rounded-full bg-green-100/80 px-2.5 py-1 text-[11.5px] font-semibold text-green-800 transition hover:bg-green-200/70"
               >
                 <span data-modal-vis-label>
-                  {defaultVis === "followers" ? t.visibilityFollowers : t.visibilityPublic}
+                  {defaultVis === "followers" ? restrictedVisLabel : t.visibilityPublic}
                 </span>
               </button>
 

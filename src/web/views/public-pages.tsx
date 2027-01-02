@@ -41,6 +41,7 @@ export function TimelinePage({
   isAdmin = false,
   csrfToken,
   followBadgeCount = 0,
+  federationActive = settings.federationEnabled,
 }: {
   settings: SiteSettingsRow;
   actorRow: ActorRow | null;
@@ -53,6 +54,7 @@ export function TimelinePage({
   isAdmin?: boolean;
   csrfToken?: string;
   followBadgeCount?: number;
+  federationActive?: boolean;
 }) {
   const t = getMessages(settings.locale);
   const basePath = activeTag ? `/tags/${encodeURIComponent(activeTag)}` : "/";
@@ -65,6 +67,7 @@ export function TimelinePage({
     settings.expandCwByDefault ? "1" : "0",
     settings.showSensitiveWithoutCw ? "1" : "0",
     settings.likeCountVisibility,
+    federationActive ? "1" : "0",
   ].join("|");
 
   return (
@@ -83,6 +86,7 @@ export function TimelinePage({
       filter={filter}
       searchAction={basePath}
       followBadgeCount={followBadgeCount}
+      federationActive={federationActive}
     >
       {!actorRow && (
         <div class="mx-3 mt-3 mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900 sm:mx-0 sm:mt-0">
@@ -175,6 +179,7 @@ export function TimelinePage({
                   showSensitiveWithoutCw={settings.showSensitiveWithoutCw}
                   mediaThumbnailSize={settings.mediaThumbnailSize}
                   likeCountVisibility={settings.likeCountVisibility}
+                  federationActive={federationActive}
                   collapseLongPost
                   variant="timeline"
                 />
@@ -213,6 +218,7 @@ export function ThreadPage({
   isAdmin = false,
   csrfToken,
   followBadgeCount = 0,
+  federationActive = settings.federationEnabled,
 }: {
   settings: SiteSettingsRow;
   actorRow: ActorRow;
@@ -223,6 +229,7 @@ export function ThreadPage({
   isAdmin?: boolean;
   csrfToken?: string;
   followBadgeCount?: number;
+  federationActive?: boolean;
 }) {
   const t = getMessages(settings.locale);
   const threadReturnTo = returnTo ?? `/posts/${focusPostId}`;
@@ -238,6 +245,7 @@ export function ThreadPage({
       returnTo={threadReturnTo}
       activeNav="timeline"
       followBadgeCount={followBadgeCount}
+      federationActive={federationActive}
     >
       <div
         id="solilu-thread-list"
@@ -260,6 +268,7 @@ export function ThreadPage({
             showSensitiveWithoutCw={settings.showSensitiveWithoutCw}
             mediaThumbnailSize={settings.mediaThumbnailSize}
             likeCountVisibility={settings.likeCountVisibility}
+            federationActive={federationActive}
             variant="thread"
           />
         ))}
@@ -279,6 +288,7 @@ export function LegalPage({
   isAdmin = false,
   csrfToken,
   followBadgeCount = 0,
+  federationActive = settings.federationEnabled,
 }: {
   kind?: "about" | "privacy";
   title: string;
@@ -290,6 +300,7 @@ export function LegalPage({
   isAdmin?: boolean;
   csrfToken?: string;
   followBadgeCount?: number;
+  federationActive?: boolean;
 }) {
   const t = getMessages(settings.locale);
   const counterpartHref = kind === "about" ? "/privacy" : "/about";
@@ -305,6 +316,7 @@ export function LegalPage({
       csrfToken={csrfToken}
       activeNav={kind}
       followBadgeCount={followBadgeCount}
+      federationActive={federationActive}
     >
       <article class="solilu-air-card border-x-0 border-t-0 bg-white px-4 py-5 sm:rounded-2xl sm:border sm:p-6">
         <header class="solilu-air-divider mb-5 hidden border-b pb-3.5 lg:block">

@@ -16,7 +16,7 @@ import {
   resolveRemoteSubscribeUrl,
 } from "../../ap/remote-follow.js";
 import { getAdminSession } from "../../auth/session.js";
-import type { AppConfig } from "../../config.js";
+import { isFederationActive, type AppConfig } from "../../config.js";
 import type { DatabaseContext } from "../../db/index.js";
 import { actor, blockedDomains, siteSettings, type SiteSettingsRow } from "../../db/schema.js";
 import { getDefaultLegalMarkdown, getMessages } from "../../i18n/index.js";
@@ -47,6 +47,7 @@ export async function getOrDefaultSiteSettings(dbCtx: DatabaseContext): Promise<
     likeCountVisibility: "public",
     expandCwByDefault: false,
     showSensitiveWithoutCw: false,
+    federationEnabled: true,
     followersLastSeenAt: new Date(),
     contactEmail: "",
     aboutMarkdown: defaultLegal.aboutMarkdown,
@@ -98,6 +99,7 @@ export function registerPublicRoutes(
     const cursor = (c.req.query("cursor") ?? "").trim() || undefined;
     const isPartial = c.req.query("partial") === "1";
     const isAdmin = Boolean(session);
+    const federationActive = isFederationActive(settings.federationEnabled, config);
     if (isAdmin) {
       c.header("Cache-Control", "private, no-store");
     }
@@ -118,7 +120,7 @@ export function registerPublicRoutes(
         includeFollowersOnly: isAdmin,
         viewerActorHash,
       }),
-      isAdmin && !isPartial
+      isAdmin && !isPartial && federationActive
         ? getUnreadFollowCount(dbCtx, settings.followersLastSeenAt)
         : Promise.resolve(0),
     ]);
@@ -143,6 +145,7 @@ export function registerPublicRoutes(
                   showSensitiveWithoutCw={settings.showSensitiveWithoutCw}
                   mediaThumbnailSize={settings.mediaThumbnailSize}
                   likeCountVisibility={settings.likeCountVisibility}
+                  federationActive={federationActive}
                   collapseLongPost
                 />,
               ),
@@ -170,6 +173,7 @@ export function registerPublicRoutes(
         isAdmin={isAdmin}
         csrfToken={session?.csrfToken}
         followBadgeCount={followBadgeCount}
+        federationActive={federationActive}
       />,
     );
   };
@@ -218,6 +222,7 @@ export function registerPublicRoutes(
       ? await countThreadReplies(dbCtx, postId, { includeFollowersOnly: isAdmin })
       : 0;
     const cardReturnTo = sanitizeReturnTo(c.req.query("returnTo"), "/");
+    const federationActive = isFederationActive(settings.federationEnabled, config);
     const html = String(
       <PostCard
         key={post.id}
@@ -233,6 +238,7 @@ export function registerPublicRoutes(
         showSensitiveWithoutCw={settings.showSensitiveWithoutCw}
         mediaThumbnailSize={settings.mediaThumbnailSize}
         likeCountVisibility={settings.likeCountVisibility}
+        federationActive={federationActive}
         collapseLongPost
         variant="timeline"
       />,
@@ -256,6 +262,7 @@ export function registerPublicRoutes(
     }
 
     const isAdmin = Boolean(session);
+    const federationActive = isFederationActive(settings.federationEnabled, config);
     if (isAdmin) {
       c.header("Cache-Control", "private, no-store");
     }
@@ -269,7 +276,9 @@ export function registerPublicRoutes(
         includeFollowersOnly: isAdmin,
         viewerActorHash,
       }),
-      isAdmin ? getUnreadFollowCount(dbCtx, settings.followersLastSeenAt) : Promise.resolve(0),
+      isAdmin && federationActive
+        ? getUnreadFollowCount(dbCtx, settings.followersLastSeenAt)
+        : Promise.resolve(0),
     ]);
     if (thread.length === 0) {
       return c.notFound();
@@ -286,6 +295,7 @@ export function registerPublicRoutes(
         isAdmin={isAdmin}
         csrfToken={session?.csrfToken}
         followBadgeCount={followBadgeCount}
+        federationActive={federationActive}
       />,
     );
   });
@@ -335,15 +345,19 @@ export function registerPublicRoutes(
       dbCtx.db.select().from(actor).limit(1),
       getAdminSession(c, dbCtx),
     ]);
+    const federationActive = isFederationActive(settings.federationEnabled, config);
     let followBadgeCount = 0;
     if (session) {
       c.header("Cache-Control", "private, no-store");
-      followBadgeCount = await getUnreadFollowCount(dbCtx, settings.followersLastSeenAt);
+      if (federationActive) {
+        followBadgeCount = await getUnreadFollowCount(dbCtx, settings.followersLastSeenAt);
+      }
     }
     const t = getMessages(settings.locale);
     const html = renderMarkdownToSafeHtml(
       prepareLegalMarkdown(settings.aboutMarkdown, [
         t.aboutPageTitle,
+        t.aboutPageTitleStandalone,
         t.aboutNav,
         "About This Site",
         "このサイトについて",
@@ -353,7 +367,7 @@ export function registerPublicRoutes(
     return c.html(
       <LegalPage
         kind="about"
-        title={t.aboutPageTitle}
+        title={federationActive ? t.aboutPageTitle : t.aboutPageTitleStandalone}
         headerTitle={t.aboutNav}
         htmlContent={html}
         settings={settings}
@@ -362,6 +376,7 @@ export function registerPublicRoutes(
         isAdmin={Boolean(session)}
         csrfToken={session?.csrfToken}
         followBadgeCount={followBadgeCount}
+        federationActive={federationActive}
       />,
     );
   });
@@ -372,10 +387,13 @@ export function registerPublicRoutes(
       dbCtx.db.select().from(actor).limit(1),
       getAdminSession(c, dbCtx),
     ]);
+    const federationActive = isFederationActive(settings.federationEnabled, config);
     let followBadgeCount = 0;
     if (session) {
       c.header("Cache-Control", "private, no-store");
-      followBadgeCount = await getUnreadFollowCount(dbCtx, settings.followersLastSeenAt);
+      if (federationActive) {
+        followBadgeCount = await getUnreadFollowCount(dbCtx, settings.followersLastSeenAt);
+      }
     }
     const t = getMessages(settings.locale);
     const html = renderMarkdownToSafeHtml(
@@ -399,6 +417,7 @@ export function registerPublicRoutes(
         isAdmin={Boolean(session)}
         csrfToken={session?.csrfToken}
         followBadgeCount={followBadgeCount}
+        federationActive={federationActive}
       />,
     );
   });
@@ -429,6 +448,9 @@ export function registerPublicRoutes(
     }
     if (actorRow.state === "tombstoned") {
       return respondError(t.remoteFollowErrorUnavailable, 410);
+    }
+    if (!isFederationActive(settings.federationEnabled, config)) {
+      return respondError(t.remoteFollowErrorUnavailable, 404);
     }
     if (actorRow.followPolicy === "closed") {
       return respondError(t.remoteFollowErrorClosed, 403);

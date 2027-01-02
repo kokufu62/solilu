@@ -148,20 +148,70 @@ const DEFAULT_PRIVACY_MD_EN = `## 1. Information Collected & Purpose
 ## 3. Contact
 For inquiries regarding this site, please reach out via the "Contact" link in the site menu.`;
 
-export function getDefaultLegalMarkdown(locale: SupportedLocale): {
+const DEFAULT_ABOUT_MD_STANDALONE_JA = `このサイトは、運営者 1 名のみが発信する「おひとりさま」型のミニブログ（**solilu**）です。
+
+## サイトポリシー・機能制限
+* 新規ユーザー登録は行っていません。
+* 現在、ActivityPub による外部サーバーとの連合機能は無効化しています。
+* 非公開投稿は本サイトの公開画面には表示されず、運営者のみ閲覧できます。
+* 投稿内の外部 URL に対する自動リンクプレビュー（OGP クロール）は行っていません。`;
+
+const DEFAULT_PRIVACY_MD_STANDALONE_JA = `## 1. 取得する情報と利用目的
+* **アクセスログ**：障害対応・不正アクセス防御のために、サーバーまたはホスティング基盤側で IP アドレス等を一時的に記録する場合がありますが、短期ローテーションにより自動削除されます。
+* **Cookie・ブラウザキャッシュ・外部解析**：広告 SDK・外部トラッキングタグ・追跡用 Cookie は使用していません（Cookie は運営者のログインセッション管理および投稿下書きの制御のみに使用します）。また、PWA 対応のため公開ページや静的ファイルがお使いのブラウザの Service Worker に一時キャッシュされる場合があります。
+
+## 2. 外部配信・第三者提供
+* 本サイトは現在、ActivityPub による外部サーバーへの投稿配信およびフォロー受付を行っていません。
+
+## 3. お問い合わせ
+本サイトに関するご連絡は、サイトメニュー内の「連絡先」リンクよりお願いいたします。`;
+
+const DEFAULT_ABOUT_MD_STANDALONE_EN = `This site is a single-author microblog powered by **solilu**.
+
+## Site Policy & Limitations
+* Open user registration is disabled.
+* ActivityPub federation with remote servers is currently disabled.
+* Private posts are hidden from public pages and are visible only to the operator.
+* External URLs in posts are not automatically crawled for link previews (OGP).`;
+
+const DEFAULT_PRIVACY_MD_STANDALONE_EN = `## 1. Information Collected & Purpose
+* **Access Logs**: IP addresses and request metadata may be temporarily logged by the server or hosting infrastructure for troubleshooting and abuse prevention, and are automatically rotated and deleted after a short retention period.
+* **Cookies, Browser Cache & Third-Party Analytics**: This site does not use advertising SDKs, external tracking scripts, or tracking cookies (cookies are used strictly for operator login session management and local draft clearing). For PWA support, public pages and static assets may be cached locally in your browser by the Service Worker.
+
+## 2. External Federation & Third-Party Sharing
+* ActivityPub post delivery and remote follow handling are currently disabled on this site.
+
+## 3. Contact
+For inquiries regarding this site, please reach out via the "Contact" link in the site menu.`;
+
+export function getDefaultLegalMarkdown(
+  locale: SupportedLocale,
+  options: { federationEnabled?: boolean } = {},
+): {
   aboutMarkdown: string;
   privacyMarkdown: string;
 } {
+  const federationEnabled = options.federationEnabled ?? true;
   if (locale === "en") {
-    return {
-      aboutMarkdown: DEFAULT_ABOUT_MD_EN,
-      privacyMarkdown: DEFAULT_PRIVACY_MD_EN,
-    };
+    return federationEnabled
+      ? {
+          aboutMarkdown: DEFAULT_ABOUT_MD_EN,
+          privacyMarkdown: DEFAULT_PRIVACY_MD_EN,
+        }
+      : {
+          aboutMarkdown: DEFAULT_ABOUT_MD_STANDALONE_EN,
+          privacyMarkdown: DEFAULT_PRIVACY_MD_STANDALONE_EN,
+        };
   }
-  return {
-    aboutMarkdown: DEFAULT_ABOUT_MD_JA,
-    privacyMarkdown: DEFAULT_PRIVACY_MD_JA,
-  };
+  return federationEnabled
+    ? {
+        aboutMarkdown: DEFAULT_ABOUT_MD_JA,
+        privacyMarkdown: DEFAULT_PRIVACY_MD_JA,
+      }
+    : {
+        aboutMarkdown: DEFAULT_ABOUT_MD_STANDALONE_JA,
+        privacyMarkdown: DEFAULT_PRIVACY_MD_STANDALONE_JA,
+      };
 }
 
 export interface Messages {
@@ -189,6 +239,7 @@ export interface Messages {
   adminLoginNav: string;
   aboutNav: string;
   aboutPageTitle: string;
+  aboutPageTitleStandalone: string;
   privacyNav: string;
   privacyPageTitle: string;
   searchPlaceholder: string;
@@ -240,6 +291,7 @@ export interface Messages {
   unlikePost: string;
   copyUrl: string;
   followersOnly: string;
+  privateOnly: string;
   sensitive: string;
   edited: string;
   replyToThread: string;
@@ -273,6 +325,7 @@ export interface Messages {
   visibilityAriaLabel: string;
   visibilityPublic: string;
   visibilityFollowers: string;
+  visibilityPrivate: string;
   publishButton: string;
   updateButton: string;
   formatInsertPlaceholder: string;
@@ -360,6 +413,11 @@ export interface Messages {
   loadDefaultLegalButton: string;
   confirmLoadDefaultLegal: string;
   advancedSettings: string;
+  federationToggleHeading: string;
+  federationEnabledLabel: string;
+  federationDisabledHint: string;
+  federationQueueNoneNotice: string;
+  federationPausedFollowersNotice: (count: number) => string;
   federationHeading: string;
   discoverableLabel: string;
   indexableLabel: string;
@@ -372,6 +430,7 @@ export interface Messages {
   confirmDeletePasskey: string;
   flashProfileUpdated: string;
   flashFederationUpdated: string;
+  flashFederationQueueNone: string;
   flashSiteSettingsSaved: string;
   flashLegalSaved: string;
   flashLegalReset: string;
@@ -419,6 +478,7 @@ const JA_MESSAGES: Messages = {
   adminLoginNav: "運営者ログイン",
   aboutNav: "このサイトについて",
   aboutPageTitle: "このサイトについて（利用規約・連合ポリシー）",
+  aboutPageTitleStandalone: "このサイトについて",
   privacyNav: "プライバシーポリシー",
   privacyPageTitle: "プライバシーポリシー",
   searchPlaceholder: "検索",
@@ -468,6 +528,7 @@ const JA_MESSAGES: Messages = {
   unlikePost: "いいねを取り消す",
   copyUrl: "URLをコピー",
   followersOnly: "フォロワー限定",
+  privateOnly: "非公開",
   sensitive: "センシティブ",
   edited: "編集済",
   replyToThread: "ツリーを繋げる",
@@ -499,6 +560,7 @@ const JA_MESSAGES: Messages = {
   visibilityAriaLabel: "公開範囲",
   visibilityPublic: "🌐 パブリック",
   visibilityFollowers: "🔒 フォロワー限定",
+  visibilityPrivate: "🔒 非公開（管理者のみ）",
   publishButton: "投稿",
   updateButton: "更新",
   formatInsertPlaceholder: "装飾を挿入",
@@ -594,6 +656,14 @@ const JA_MESSAGES: Messages = {
   loadDefaultLegalButton: "初期文面に戻す",
   confirmLoadDefaultLegal: "現在の言語の初期テンプレートで上書きしますか？",
   advancedSettings: "高度な設定",
+  federationToggleHeading: "ActivityPub 連合",
+  federationEnabledLabel: "ActivityPub 連合を有効にする",
+  federationDisabledHint:
+    "OFF の間は他サーバーとのフォロー受付・投稿配信・WebFinger / NodeInfo 公開を停止します（既存のフォロワー情報は保持されます）。",
+  federationQueueNoneNotice:
+    "QUEUE_BACKEND=none のため連合機能は無効です（有効化するには Cloud Tasks 等の配信キューを設定してください）。",
+  federationPausedFollowersNotice: (count) =>
+    `連合 OFF 中（既存のフォロワー情報 ${count} 件を保持したまま停止中）`,
   federationHeading: "Fediverse 掲載・検索許可",
   discoverableLabel: "他サーバーのディレクトリやおすすめユーザーへの掲載を許可",
   indexableLabel: "他サーバーの全文検索（FEP-5feb）への収録を許可",
@@ -605,6 +675,7 @@ const JA_MESSAGES: Messages = {
   confirmDeletePasskey: "この Passkey を削除しますか？",
   flashProfileUpdated: "プロフィールを更新しました",
   flashFederationUpdated: "連合設定を更新しました",
+  flashFederationQueueNone: "QUEUE_BACKEND=none のため ActivityPub 連合を有効にできません",
   flashSiteSettingsSaved: "サイト設定を保存しました",
   flashLegalSaved: "規約・ポリシーを保存しました",
   flashLegalReset: "規約・ポリシーを初期文面に戻しました",
@@ -652,6 +723,7 @@ const EN_MESSAGES: Messages = {
   adminLoginNav: "Admin Login",
   aboutNav: "About",
   aboutPageTitle: "About & Federation Policy",
+  aboutPageTitleStandalone: "About This Site",
   privacyNav: "Privacy Policy",
   privacyPageTitle: "Privacy Policy",
   searchPlaceholder: "Search",
@@ -701,6 +773,7 @@ const EN_MESSAGES: Messages = {
   unlikePost: "Unlike",
   copyUrl: "Copy URL",
   followersOnly: "Followers only",
+  privateOnly: "Private",
   sensitive: "Sensitive",
   edited: "Edited",
   replyToThread: "Reply to thread",
@@ -732,6 +805,7 @@ const EN_MESSAGES: Messages = {
   visibilityAriaLabel: "Visibility",
   visibilityPublic: "🌐 Public",
   visibilityFollowers: "🔒 Followers",
+  visibilityPrivate: "🔒 Private (Admin only)",
   publishButton: "Post",
   updateButton: "Update",
   formatInsertPlaceholder: "Insert format",
@@ -828,6 +902,14 @@ const EN_MESSAGES: Messages = {
   loadDefaultLegalButton: "Reset to default",
   confirmLoadDefaultLegal: "Overwrite with the default template for the current language?",
   advancedSettings: "Advanced settings",
+  federationToggleHeading: "ActivityPub Federation",
+  federationEnabledLabel: "Enable ActivityPub federation",
+  federationDisabledHint:
+    "When disabled, remote follow requests, post delivery, and WebFinger/NodeInfo endpoints are paused (existing followers are preserved).",
+  federationQueueNoneNotice:
+    "Federation is disabled because QUEUE_BACKEND=none (configure a delivery queue such as Cloud Tasks to enable).",
+  federationPausedFollowersNotice: (count) =>
+    `Federation paused (${count} existing ${count === 1 ? "follower" : "followers"} preserved)`,
   federationHeading: "Fediverse Discovery & Search",
   discoverableLabel: "Allow listing in remote server directories and recommendations",
   indexableLabel: "Allow inclusion in remote full-text search (FEP-5feb)",
@@ -839,6 +921,7 @@ const EN_MESSAGES: Messages = {
   confirmDeletePasskey: "Remove this Passkey?",
   flashProfileUpdated: "Profile updated",
   flashFederationUpdated: "Federation settings updated",
+  flashFederationQueueNone: "Cannot enable ActivityPub federation while QUEUE_BACKEND=none",
   flashSiteSettingsSaved: "Site settings saved",
   flashLegalSaved: "About & Privacy saved",
   flashLegalReset: "Reset About & Privacy to default templates",

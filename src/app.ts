@@ -1,7 +1,11 @@
 import type { DocumentLoader } from "@fedify/fedify";
 import { federation as fedifyHonoMiddleware } from "@fedify/hono";
 import { Hono } from "hono";
-import { createAppFederation, type AppFederation } from "./ap/federation.js";
+import {
+  createAppFederation,
+  isSiteFederationActive,
+  type AppFederation,
+} from "./ap/federation.js";
 import type { AppConfig } from "./config.js";
 import type { DatabaseContext } from "./db/index.js";
 import { actor } from "./db/schema.js";
@@ -189,13 +193,56 @@ export function createApp(
     }
   });
 
-  // Fedify ActivityPub middleware (handles WebFinger, NodeInfo, Actor/Note JSON-LD, Inbox)
-  app.use(
-    fedifyHonoMiddleware(federation, () => ({
-      dbCtx,
-      config,
-    })),
-  );
+  // Fedify ActivityPub middleware (handles WebFinger, NodeInfo, Actor/Note JSON-LD, Inbox).
+  // When ActivityPub federation is disabled, return 404 on AP-only endpoints (preserving 403 /followers
+  // and 410 tombstoned responses) and bypass Fedify on /posts/:id so normal HTML rendering proceeds.
+  const fedifyMiddleware = fedifyHonoMiddleware(federation, () => ({
+    dbCtx,
+    config,
+  }));
+
+  app.use("*", async (c, next) => {
+    const path = c.req.path;
+    const isApOnlyEndpoint =
+      path === "/.well-known/webfinger" ||
+      path === "/.well-known/nodeinfo" ||
+      path === "/nodeinfo" ||
+      path.startsWith("/nodeinfo/") ||
+      path === "/inbox" ||
+      path.startsWith("/users/");
+
+    if (isApOnlyEndpoint) {
+      const fedActive = await isSiteFederationActive(dbCtx, config);
+      if (!fedActive) {
+        const [actorRow] = await dbCtx.db.select({ state: actor.state }).from(actor).limit(1);
+        if (actorRow?.state !== "tombstoned") {
+          c.header("Cache-Control", "no-store");
+          return c.text("Not Found: ActivityPub federation is disabled", 404);
+        }
+      }
+      return fedifyMiddleware(c, next);
+    }
+
+    if (path.startsWith("/posts/")) {
+      const accept = (c.req.header("accept") ?? "").toLowerCase();
+      const wantsActivityJson =
+        accept.includes("application/activity+json") ||
+        accept.includes("application/ld+json");
+      if (wantsActivityJson) {
+        const fedActive = await isSiteFederationActive(dbCtx, config);
+        if (!fedActive) {
+          const [actorRow] = await dbCtx.db.select({ state: actor.state }).from(actor).limit(1);
+          if (actorRow?.state !== "tombstoned") {
+            // Fall through to standard HTML routes instead of serving ActivityPub Note JSON-LD
+            return next();
+          }
+        }
+      }
+      return fedifyMiddleware(c, next);
+    }
+
+    return fedifyMiddleware(c, next);
+  });
 
   // Application routes (HTML GUI, PWA, Feeds, Admin, Internal Cloud Tasks worker)
   registerInternalRoutes(app, dbCtx, config, federation);
