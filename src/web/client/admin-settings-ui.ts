@@ -17,6 +17,7 @@ export async function runPasskeyRegistration(options: {
   waitingMessage: string;
   setupToken?: string;
   csrfToken?: string;
+  federationEnabled?: boolean;
   onSuccess: () => void;
 }): Promise<void> {
   const core = getSoliluCore();
@@ -50,6 +51,9 @@ export async function runPasskeyRegistration(options: {
     };
     if (options.setupToken !== undefined) {
       verifyBody.setupToken = options.setupToken;
+    }
+    if (options.federationEnabled !== undefined) {
+      verifyBody.federationEnabled = options.federationEnabled;
     }
 
     const verifyRes = await fetch("/admin/auth/register/verify", {

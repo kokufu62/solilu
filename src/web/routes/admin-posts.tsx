@@ -11,6 +11,7 @@ import {
   updateAndFederatePost,
 } from "../../ap/posts.js";
 import { verifyCsrfRequest } from "../../auth/session.js";
+import { isFederationActive } from "../../config.js";
 import { actor, posts } from "../../db/schema.js";
 import { getMessages } from "../../i18n/index.js";
 import { renderMarkdownToSafeHtml, sanitizeReturnTo } from "../../security/sanitize.js";
@@ -41,6 +42,7 @@ export function registerAdminPostRoutes(adminApp: AdminHono, deps: AdminRouteDep
     const session = c.get("adminSession");
     const replyToId = (c.req.query("replyTo") ?? "").trim();
     const { settings, actorRow } = await resolveAdminPageBase(c, dbCtx);
+    const federationActive = isFederationActive(settings.federationEnabled, config);
 
     const [replyRows, followBadgeCount] = await Promise.all([
       replyToId
@@ -55,7 +57,9 @@ export function registerAdminPostRoutes(adminApp: AdminHono, deps: AdminRouteDep
             .where(eq(posts.id, replyToId))
             .limit(1)
         : Promise.resolve([]),
-      getUnreadFollowCount(dbCtx, settings.followersLastSeenAt),
+      federationActive
+        ? getUnreadFollowCount(dbCtx, settings.followersLastSeenAt)
+        : Promise.resolve(0),
     ]);
 
     if (!actorRow) {
@@ -76,6 +80,7 @@ export function registerAdminPostRoutes(adminApp: AdminHono, deps: AdminRouteDep
         csrfToken={session.csrfToken}
         flashMessage={flash}
         followBadgeCount={followBadgeCount}
+        federationActive={federationActive}
       />,
     );
   });
@@ -242,9 +247,12 @@ export function registerAdminPostRoutes(adminApp: AdminHono, deps: AdminRouteDep
   adminApp.get("/posts/:id/edit", async (c) => {
     const session = c.get("adminSession");
     const { settings, actorRow } = await resolveAdminPageBase(c, dbCtx);
+    const federationActive = isFederationActive(settings.federationEnabled, config);
     const [post, followBadgeCount] = await Promise.all([
       getPostWithAttachments(dbCtx, c.req.param("id"), { includeLikeCounts: false }),
-      getUnreadFollowCount(dbCtx, settings.followersLastSeenAt),
+      federationActive
+        ? getUnreadFollowCount(dbCtx, settings.followersLastSeenAt)
+        : Promise.resolve(0),
     ]);
     if (!post || post.deletedAt) return c.notFound();
     const returnTo = sanitizeReturnTo(c.req.query("returnTo"), `/posts/${post.id}`);
@@ -257,6 +265,7 @@ export function registerAdminPostRoutes(adminApp: AdminHono, deps: AdminRouteDep
         returnTo={returnTo}
         csrfToken={session.csrfToken}
         followBadgeCount={followBadgeCount}
+        federationActive={federationActive}
       />,
     );
   });

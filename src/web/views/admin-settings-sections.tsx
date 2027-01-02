@@ -416,15 +416,18 @@ export function SiteSettingsSection({
   currentLocale,
   currentTimezone,
   timezoneOptions,
+  federationActive = settings.federationEnabled,
   csrfToken,
 }: {
   settings: SiteSettingsRow;
   currentLocale: SupportedLocale;
   currentTimezone: string;
   timezoneOptions: readonly string[];
+  federationActive?: boolean;
   csrfToken: string;
 }) {
   const t = getMessages(currentLocale);
+  const restrictedVisibilityLabel = federationActive ? t.visibilityFollowers : t.visibilityPrivate;
   return (
     <section class="px-4 py-5 sm:px-6">
       <h2 class="text-[13px] font-bold text-stone-700">{t.siteSettingsHeading}</h2>
@@ -485,7 +488,7 @@ export function SiteSettingsSection({
                   {t.visibilityPublic}
                 </option>
                 <option value="followers" selected={settings.defaultVisibility === "followers"}>
-                  {t.visibilityFollowers}
+                  {restrictedVisibilityLabel}
                 </option>
               </select>
             </label>
@@ -686,7 +689,7 @@ export function SiteSettingsSection({
           <h3 class="text-[11px] font-bold tracking-wide text-stone-400">
             {t.settingsGroupTimeline}
           </h3>
-          <div class="grid gap-3 sm:grid-cols-2">
+          <div class={`grid gap-3 ${federationActive ? "sm:grid-cols-2" : ""}`}>
             <label class="block text-[11.5px] font-semibold text-stone-500">
               {t.mediaThumbnailSizeLabel}
               <select
@@ -701,23 +704,31 @@ export function SiteSettingsSection({
                 </option>
               </select>
             </label>
-            <label class="block text-[11.5px] font-semibold text-stone-500">
-              {t.likeCountVisibilityLabel}
-              <select
+            {federationActive ? (
+              <label class="block text-[11.5px] font-semibold text-stone-500">
+                {t.likeCountVisibilityLabel}
+                <select
+                  name="like_count_visibility"
+                  class="solilu-select solilu-air-input mt-1.5 w-full cursor-pointer rounded-xl py-2 text-sm text-stone-700"
+                >
+                  <option value="public" selected={settings.likeCountVisibility === "public"}>
+                    {t.likeCountVisibilityPublic}
+                  </option>
+                  <option value="admin" selected={settings.likeCountVisibility === "admin"}>
+                    {t.likeCountVisibilityAdmin}
+                  </option>
+                  <option value="hidden" selected={settings.likeCountVisibility === "hidden"}>
+                    {t.likeCountVisibilityHidden}
+                  </option>
+                </select>
+              </label>
+            ) : (
+              <input
+                type="hidden"
                 name="like_count_visibility"
-                class="solilu-select solilu-air-input mt-1.5 w-full cursor-pointer rounded-xl py-2 text-sm text-stone-700"
-              >
-                <option value="public" selected={settings.likeCountVisibility === "public"}>
-                  {t.likeCountVisibilityPublic}
-                </option>
-                <option value="admin" selected={settings.likeCountVisibility === "admin"}>
-                  {t.likeCountVisibilityAdmin}
-                </option>
-                <option value="hidden" selected={settings.likeCountVisibility === "hidden"}>
-                  {t.likeCountVisibilityHidden}
-                </option>
-              </select>
-            </label>
+                value={settings.likeCountVisibility}
+              />
+            )}
           </div>
           <div class="flex flex-wrap gap-x-5 gap-y-2 pt-0.5">
             <label class="flex cursor-pointer items-center gap-2 text-xs text-stone-700">
@@ -808,6 +819,9 @@ export function AdvancedSettingsSection({
   locale,
   actorRow,
   openAdvanced,
+  federationActive = true,
+  queueBackendNone = false,
+  preservedFollowerCount = 0,
   registeredPasskeys,
   blocked,
   blockedActorList,
@@ -816,6 +830,9 @@ export function AdvancedSettingsSection({
   locale: SupportedLocale;
   actorRow: ActorRow;
   openAdvanced: boolean;
+  federationActive?: boolean;
+  queueBackendNone?: boolean;
+  preservedFollowerCount?: number;
   registeredPasskeys: PasskeyRow[];
   blocked: BlockedDomainRow[];
   blockedActorList: BlockedActorRow[];
@@ -855,9 +872,9 @@ export function AdvancedSettingsSection({
       </summary>
 
       <div class="solilu-air-divider space-y-5 border-t px-4 py-5 sm:px-6">
-        {/* Fediverse consent signals (discoverable / indexable) */}
+        {/* ActivityPub Federation ON/OFF & Fediverse consent signals (discoverable / indexable) */}
         <div>
-          <h2 class="text-xs font-bold text-stone-700">{t.federationHeading}</h2>
+          <h2 class="text-xs font-bold text-stone-700">{t.federationToggleHeading}</h2>
           <form
             method="post"
             action="/admin/federation"
@@ -865,28 +882,66 @@ export function AdvancedSettingsSection({
             class="mt-2.5 space-y-3"
           >
             <input type="hidden" name="csrf_token" value={csrfToken} />
-            <div class="flex flex-col gap-2.5 text-xs text-stone-700">
-              <label class="flex cursor-pointer items-start gap-2">
+            {!queueBackendNone && (
+              <input type="hidden" name="federation_enabled_present" value="1" />
+            )}
+            <div class="rounded-xl bg-green-50/40 px-3.5 py-3">
+              <label
+                class={`flex items-start gap-2 text-xs font-semibold text-stone-700 ${
+                  queueBackendNone ? "cursor-not-allowed opacity-70" : "cursor-pointer"
+                }`}
+              >
                 <input
                   type="checkbox"
-                  name="discoverable"
+                  name="federation_enabled"
                   value="1"
-                  checked={actorRow.discoverable}
+                  checked={federationActive}
+                  disabled={queueBackendNone}
                   class="mt-0.5 shrink-0 accent-green-600"
                 />
-                <span>{t.discoverableLabel}</span>
+                <span>{t.federationEnabledLabel}</span>
               </label>
-              <label class="flex cursor-pointer items-start gap-2">
-                <input
-                  type="checkbox"
-                  name="indexable"
-                  value="1"
-                  checked={actorRow.indexable}
-                  class="mt-0.5 shrink-0 accent-green-600"
-                />
-                <span>{t.indexableLabel}</span>
-              </label>
+              <p class="mt-1 text-[11px] leading-relaxed text-stone-500">
+                {queueBackendNone ? t.federationQueueNoneNotice : t.federationDisabledHint}
+              </p>
+              {!federationActive && preservedFollowerCount > 0 && (
+                <p class="mt-1.5 text-[11px] font-medium text-amber-800">
+                  {t.federationPausedFollowersNotice(preservedFollowerCount)}
+                </p>
+              )}
             </div>
+
+            {federationActive ? (
+              <div class="space-y-2.5 pt-1">
+                <input type="hidden" name="consent_fields_present" value="1" />
+                <h3 class="text-[11px] font-bold tracking-wide text-stone-400">
+                  {t.federationHeading}
+                </h3>
+                <div class="flex flex-col gap-2.5 text-xs text-stone-700">
+                  <label class="flex cursor-pointer items-start gap-2">
+                    <input
+                      type="checkbox"
+                      name="discoverable"
+                      value="1"
+                      checked={actorRow.discoverable}
+                      class="mt-0.5 shrink-0 accent-green-600"
+                    />
+                    <span>{t.discoverableLabel}</span>
+                  </label>
+                  <label class="flex cursor-pointer items-start gap-2">
+                    <input
+                      type="checkbox"
+                      name="indexable"
+                      value="1"
+                      checked={actorRow.indexable}
+                      class="mt-0.5 shrink-0 accent-green-600"
+                    />
+                    <span>{t.indexableLabel}</span>
+                  </label>
+                </div>
+              </div>
+            ) : null}
+
             <button type="submit" class="sr-only" tabindex={-1}>
               {t.save}
             </button>
@@ -946,119 +1001,123 @@ export function AdvancedSettingsSection({
           </div>
         </div>
 
-        <hr class="solilu-air-divider" />
+        {federationActive && (
+          <>
+            <hr class="solilu-air-divider" />
 
-        {/* Domain Blocklist */}
-        <div>
-          <h2 class="text-xs font-bold text-stone-700">{t.domainBlockHeading}</h2>
-          <form method="post" action="/admin/blocks" class="mt-2.5 flex flex-wrap gap-2">
-            <input type="hidden" name="csrf_token" value={csrfToken} />
-            <input
-              type="text"
-              name="domain"
-              required
-              placeholder="domain.example"
-              class="solilu-air-input min-w-[140px] flex-1 rounded-xl px-3 py-1.5 text-xs text-stone-700"
-            />
-            <input
-              type="text"
-              name="reason"
-              placeholder={t.memoPlaceholder}
-              class="solilu-air-input min-w-[120px] flex-1 rounded-xl px-3 py-1.5 text-xs text-stone-700"
-            />
-            <button
-              type="submit"
-              class="cursor-pointer rounded-full bg-green-500 px-4 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-green-600"
-            >
-              {t.add}
-            </button>
-          </form>
-          {blocked.length > 0 && (
-            <ul class="mt-2.5 space-y-1.5 text-xs">
-              {blocked.map((b) => (
-                <li
-                  key={b.domain}
-                  class="flex items-center justify-between rounded-xl bg-green-50/40 px-3 py-2"
+            {/* Domain Blocklist */}
+            <div>
+              <h2 class="text-xs font-bold text-stone-700">{t.domainBlockHeading}</h2>
+              <form method="post" action="/admin/blocks" class="mt-2.5 flex flex-wrap gap-2">
+                <input type="hidden" name="csrf_token" value={csrfToken} />
+                <input
+                  type="text"
+                  name="domain"
+                  required
+                  placeholder="domain.example"
+                  class="solilu-air-input min-w-[140px] flex-1 rounded-xl px-3 py-1.5 text-xs text-stone-700"
+                />
+                <input
+                  type="text"
+                  name="reason"
+                  placeholder={t.memoPlaceholder}
+                  class="solilu-air-input min-w-[120px] flex-1 rounded-xl px-3 py-1.5 text-xs text-stone-700"
+                />
+                <button
+                  type="submit"
+                  class="cursor-pointer rounded-full bg-green-500 px-4 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-green-600"
                 >
-                  <div class="min-w-0 truncate">
-                    <span class="font-mono font-semibold text-stone-700">{b.domain}</span>
-                    {b.reason && <span class="ml-2 text-stone-400">{b.reason}</span>}
-                  </div>
-                  <form method="post" action="/admin/blocks/delete">
-                    <input type="hidden" name="csrf_token" value={csrfToken} />
-                    <input type="hidden" name="domain" value={b.domain} />
-                    <button
-                      type="submit"
-                      aria-label={t.unblock}
-                      title={t.unblock}
-                      class="cursor-pointer text-red-600 hover:underline"
+                  {t.add}
+                </button>
+              </form>
+              {blocked.length > 0 && (
+                <ul class="mt-2.5 space-y-1.5 text-xs">
+                  {blocked.map((b) => (
+                    <li
+                      key={b.domain}
+                      class="flex items-center justify-between rounded-xl bg-green-50/40 px-3 py-2"
                     >
-                      {t.unblock}
-                    </button>
-                  </form>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+                      <div class="min-w-0 truncate">
+                        <span class="font-mono font-semibold text-stone-700">{b.domain}</span>
+                        {b.reason && <span class="ml-2 text-stone-400">{b.reason}</span>}
+                      </div>
+                      <form method="post" action="/admin/blocks/delete">
+                        <input type="hidden" name="csrf_token" value={csrfToken} />
+                        <input type="hidden" name="domain" value={b.domain} />
+                        <button
+                          type="submit"
+                          aria-label={t.unblock}
+                          title={t.unblock}
+                          class="cursor-pointer text-red-600 hover:underline"
+                        >
+                          {t.unblock}
+                        </button>
+                      </form>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
 
-        <hr class="solilu-air-divider" />
+            <hr class="solilu-air-divider" />
 
-        {/* Account Blocklist (text-only, strictly no remote avatar images) */}
-        <div>
-          <h2 class="text-xs font-bold text-stone-700">{t.actorBlockHeading}</h2>
-          <form method="post" action="/admin/actor-blocks" class="mt-2.5 flex flex-wrap gap-2">
-            <input type="hidden" name="csrf_token" value={csrfToken} />
-            <input
-              type="text"
-              name="account"
-              required
-              placeholder={t.actorBlockPlaceholder}
-              class="solilu-air-input min-w-[160px] flex-1 rounded-xl px-3 py-1.5 text-xs text-stone-700"
-            />
-            <input
-              type="text"
-              name="reason"
-              placeholder={t.memoPlaceholder}
-              class="solilu-air-input min-w-[120px] flex-1 rounded-xl px-3 py-1.5 text-xs text-stone-700"
-            />
-            <button
-              type="submit"
-              class="cursor-pointer rounded-full bg-green-500 px-4 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-green-600"
-            >
-              {t.add}
-            </button>
-          </form>
-          {blockedActorList.length > 0 && (
-            <ul class="mt-2.5 space-y-1.5 text-xs">
-              {blockedActorList.map((b) => (
-                <li
-                  key={b.actorUri}
-                  class="flex items-center justify-between gap-2 rounded-xl bg-green-50/40 px-3 py-2"
+            {/* Account Blocklist (text-only, strictly no remote avatar images) */}
+            <div>
+              <h2 class="text-xs font-bold text-stone-700">{t.actorBlockHeading}</h2>
+              <form method="post" action="/admin/actor-blocks" class="mt-2.5 flex flex-wrap gap-2">
+                <input type="hidden" name="csrf_token" value={csrfToken} />
+                <input
+                  type="text"
+                  name="account"
+                  required
+                  placeholder={t.actorBlockPlaceholder}
+                  class="solilu-air-input min-w-[160px] flex-1 rounded-xl px-3 py-1.5 text-xs text-stone-700"
+                />
+                <input
+                  type="text"
+                  name="reason"
+                  placeholder={t.memoPlaceholder}
+                  class="solilu-air-input min-w-[120px] flex-1 rounded-xl px-3 py-1.5 text-xs text-stone-700"
+                />
+                <button
+                  type="submit"
+                  class="cursor-pointer rounded-full bg-green-500 px-4 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-green-600"
                 >
-                  <div class="min-w-0 truncate">
-                    <span class="font-mono text-[11px] font-semibold text-stone-700">
-                      {formatActorDisplay(b.actorUri)}
-                    </span>
-                    {b.reason && <span class="ml-2 text-stone-400">{b.reason}</span>}
-                  </div>
-                  <form method="post" action="/admin/actor-blocks/delete" class="shrink-0">
-                    <input type="hidden" name="csrf_token" value={csrfToken} />
-                    <input type="hidden" name="actor_uri" value={b.actorUri} />
-                    <button
-                      type="submit"
-                      aria-label={t.unblock}
-                      title={t.unblock}
-                      class="cursor-pointer text-red-600 hover:underline"
+                  {t.add}
+                </button>
+              </form>
+              {blockedActorList.length > 0 && (
+                <ul class="mt-2.5 space-y-1.5 text-xs">
+                  {blockedActorList.map((b) => (
+                    <li
+                      key={b.actorUri}
+                      class="flex items-center justify-between gap-2 rounded-xl bg-green-50/40 px-3 py-2"
                     >
-                      {t.unblock}
-                    </button>
-                  </form>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+                      <div class="min-w-0 truncate">
+                        <span class="font-mono text-[11px] font-semibold text-stone-700">
+                          {formatActorDisplay(b.actorUri)}
+                        </span>
+                        {b.reason && <span class="ml-2 text-stone-400">{b.reason}</span>}
+                      </div>
+                      <form method="post" action="/admin/actor-blocks/delete" class="shrink-0">
+                        <input type="hidden" name="csrf_token" value={csrfToken} />
+                        <input type="hidden" name="actor_uri" value={b.actorUri} />
+                        <button
+                          type="submit"
+                          aria-label={t.unblock}
+                          title={t.unblock}
+                          class="cursor-pointer text-red-600 hover:underline"
+                        >
+                          {t.unblock}
+                        </button>
+                      </form>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </>
+        )}
       </div>
     </details>
   );

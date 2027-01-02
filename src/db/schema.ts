@@ -38,6 +38,7 @@ export const siteSettings = pgTable("site_settings", {
     .default("public"),
   expandCwByDefault: boolean("expand_cw_by_default").notNull().default(false),
   showSensitiveWithoutCw: boolean("show_sensitive_without_cw").notNull().default(false),
+  federationEnabled: boolean("federation_enabled").notNull().default(true),
   followersLastSeenAt: timestamp("followers_last_seen_at", { withTimezone: true })
     .notNull()
     .defaultNow(),

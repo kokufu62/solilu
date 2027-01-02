@@ -33,7 +33,7 @@ import {
   renderMarkdownToSafeHtml,
   sanitizePlainText,
 } from "../security/sanitize.js";
-import type { AppFederation, FederationContextData } from "./federation.js";
+import { isSiteFederationActive, type AppFederation, type FederationContextData } from "./federation.js";
 
 export const MAX_POST_MARKDOWN_LEN = 30_000;
 
@@ -880,26 +880,28 @@ export async function createAndFederatePost(
 
   const fullPost: PostWithAttachments = { ...inserted, attachments: savedAtts };
 
-  const recipients = await getActiveFollowerRecipients(dbCtx);
-  if (recipients.length > 0) {
-    const ctx = federation.createContext(new URL(config.APP_ORIGIN), {
-      dbCtx,
-      config,
-    });
-    const note = buildNoteFromPost(ctx, actorRow.username, fullPost, parentPost?.uri);
-    const isFollowersOnly = fullPost.visibility === "followers";
-    const followersUri = ctx.getFollowersUri(actorRow.username);
-    const activity = new Create({
-      id: new URL(`${uri}#create-${uuidv7()}`),
-      actor: ctx.getActorUri(actorRow.username),
-      to: isFollowersOnly ? followersUri : PUBLIC_COLLECTION,
-      cc: isFollowersOnly ? undefined : followersUri,
-      object: note,
-      published: Temporal.Instant.fromEpochMilliseconds(fullPost.publishedAt.getTime()),
-    });
-    await ctx.sendActivity({ identifier: actorRow.username }, recipients, activity, {
-      preferSharedInbox: true,
-    });
+  if (await isSiteFederationActive(dbCtx, config)) {
+    const recipients = await getActiveFollowerRecipients(dbCtx);
+    if (recipients.length > 0) {
+      const ctx = federation.createContext(new URL(config.APP_ORIGIN), {
+        dbCtx,
+        config,
+      });
+      const note = buildNoteFromPost(ctx, actorRow.username, fullPost, parentPost?.uri);
+      const isFollowersOnly = fullPost.visibility === "followers";
+      const followersUri = ctx.getFollowersUri(actorRow.username);
+      const activity = new Create({
+        id: new URL(`${uri}#create-${uuidv7()}`),
+        actor: ctx.getActorUri(actorRow.username),
+        to: isFollowersOnly ? followersUri : PUBLIC_COLLECTION,
+        cc: isFollowersOnly ? undefined : followersUri,
+        object: note,
+        published: Temporal.Instant.fromEpochMilliseconds(fullPost.publishedAt.getTime()),
+      });
+      await ctx.sendActivity({ identifier: actorRow.username }, recipients, activity, {
+        preferSharedInbox: true,
+      });
+    }
   }
 
   return fullPost;
@@ -1059,26 +1061,28 @@ export async function updateAndFederatePost(
 
   const fullPost: PostWithAttachments = { ...updated, attachments: finalAttachments };
 
-  const recipients = await getActiveFollowerRecipients(dbCtx);
-  if (recipients.length > 0) {
-    const ctx = federation.createContext(new URL(config.APP_ORIGIN), {
-      dbCtx,
-      config,
-    });
-    const note = buildNoteFromPost(ctx, actorRow.username, fullPost, parentUri);
-    const isFollowersOnly = fullPost.visibility === "followers";
-    const followersUri = ctx.getFollowersUri(actorRow.username);
-    const activity = new Update({
-      id: new URL(`${fullPost.uri}#update-${uuidv7()}`),
-      actor: ctx.getActorUri(actorRow.username),
-      to: isFollowersOnly ? followersUri : PUBLIC_COLLECTION,
-      cc: isFollowersOnly ? undefined : followersUri,
-      object: note,
-      published: Temporal.Instant.fromEpochMilliseconds(updatedAt.getTime()),
-    });
-    await ctx.sendActivity({ identifier: actorRow.username }, recipients, activity, {
-      preferSharedInbox: true,
-    });
+  if (await isSiteFederationActive(dbCtx, config)) {
+    const recipients = await getActiveFollowerRecipients(dbCtx);
+    if (recipients.length > 0) {
+      const ctx = federation.createContext(new URL(config.APP_ORIGIN), {
+        dbCtx,
+        config,
+      });
+      const note = buildNoteFromPost(ctx, actorRow.username, fullPost, parentUri);
+      const isFollowersOnly = fullPost.visibility === "followers";
+      const followersUri = ctx.getFollowersUri(actorRow.username);
+      const activity = new Update({
+        id: new URL(`${fullPost.uri}#update-${uuidv7()}`),
+        actor: ctx.getActorUri(actorRow.username),
+        to: isFollowersOnly ? followersUri : PUBLIC_COLLECTION,
+        cc: isFollowersOnly ? undefined : followersUri,
+        object: note,
+        published: Temporal.Instant.fromEpochMilliseconds(updatedAt.getTime()),
+      });
+      await ctx.sendActivity({ identifier: actorRow.username }, recipients, activity, {
+        preferSharedInbox: true,
+      });
+    }
   }
 
   return fullPost;
@@ -1132,29 +1136,31 @@ export async function deleteAndFederatePost(
     await Promise.allSettled(keysToDelete.map((k) => mediaStorage.delete(k)));
   }
 
-  const recipients = await getActiveFollowerRecipients(dbCtx);
-  if (recipients.length > 0) {
-    const ctx = federation.createContext(new URL(config.APP_ORIGIN), {
-      dbCtx,
-      config,
-    });
-    // Per SPEC.md: Tombstone MUST NOT set formerType
-    const tombstone = new Tombstone({
-      id: new URL(existing.uri),
-      deleted: Temporal.Instant.fromEpochMilliseconds(deletedAt.getTime()),
-    });
-    const isFollowersOnly = existing.visibility === "followers";
-    const followersUri = ctx.getFollowersUri(actorRow.username);
-    const activity = new Delete({
-      id: new URL(`${existing.uri}#delete-${uuidv7()}`),
-      actor: ctx.getActorUri(actorRow.username),
-      to: isFollowersOnly ? followersUri : PUBLIC_COLLECTION,
-      cc: isFollowersOnly ? undefined : followersUri,
-      object: tombstone,
-      published: Temporal.Instant.fromEpochMilliseconds(deletedAt.getTime()),
-    });
-    await ctx.sendActivity({ identifier: actorRow.username }, recipients, activity, {
-      preferSharedInbox: true,
-    });
+  if (await isSiteFederationActive(dbCtx, config)) {
+    const recipients = await getActiveFollowerRecipients(dbCtx);
+    if (recipients.length > 0) {
+      const ctx = federation.createContext(new URL(config.APP_ORIGIN), {
+        dbCtx,
+        config,
+      });
+      // Per SPEC.md: Tombstone MUST NOT set formerType
+      const tombstone = new Tombstone({
+        id: new URL(existing.uri),
+        deleted: Temporal.Instant.fromEpochMilliseconds(deletedAt.getTime()),
+      });
+      const isFollowersOnly = existing.visibility === "followers";
+      const followersUri = ctx.getFollowersUri(actorRow.username);
+      const activity = new Delete({
+        id: new URL(`${existing.uri}#delete-${uuidv7()}`),
+        actor: ctx.getActorUri(actorRow.username),
+        to: isFollowersOnly ? followersUri : PUBLIC_COLLECTION,
+        cc: isFollowersOnly ? undefined : followersUri,
+        object: tombstone,
+        published: Temporal.Instant.fromEpochMilliseconds(deletedAt.getTime()),
+      });
+      await ctx.sendActivity({ identifier: actorRow.username }, recipients, activity, {
+        preferSharedInbox: true,
+      });
+    }
   }
 }

@@ -29,7 +29,7 @@ function printUsage() {
   console.log(`solilu v${APP_VERSION} management CLI
 
 Commands:
-  init --username <name> [--display-name <name>] [--site-name <name>] [--contact-email <email>] [--lang <ja|en>] [--timezone <IANA>]
+  init --username <name> [--display-name <name>] [--site-name <name>] [--contact-email <email>] [--lang <ja|en>] [--timezone <IANA>] [--federation <on|off> | --no-federation]
       Initialize the single operator actor, encrypted RSA/Ed25519 keys, default legal pages for the chosen language, and a one-time Passkey setup URL.
 
   decommission --phase <1|2> --confirm-origin <origin> [--dry-run] [--wait-minutes <10>] [--force-skip-wait]
@@ -67,6 +67,19 @@ async function main() {
         ? normalizeLocale(String(flags.get("lang")))
         : undefined;
       const timezone = flags.has("timezone") ? String(flags.get("timezone")) : undefined;
+      let federationEnabled: boolean | undefined;
+      if (flags.get("no-federation") === true) {
+        federationEnabled = false;
+      } else if (flags.has("federation")) {
+        const rawFed = String(flags.get("federation")).trim().toLowerCase();
+        if (rawFed === "on" || rawFed === "true" || rawFed === "1") {
+          federationEnabled = true;
+        } else if (rawFed === "off" || rawFed === "false" || rawFed === "0") {
+          federationEnabled = false;
+        } else {
+          throw new Error("--federation must be 'on' or 'off'");
+        }
+      }
 
       const res = await initializeSoloInstance(dbCtx, config, {
         username,
@@ -75,9 +88,11 @@ async function main() {
         contactEmail,
         locale,
         timezone,
+        federationEnabled,
       });
 
       console.log(`Initialized actor '@${res.username}@${new URL(config.APP_ORIGIN).host}'.`);
+      console.log(`ActivityPub federation: ${res.federationEnabled ? "enabled" : "disabled"}`);
       console.log(`Keys generated: ${res.createdKeys ? "yes (RSA-2048 + Ed25519)" : "existing keys kept"}`);
       console.log(`Passkey setup URL (expires ${res.setupTokenExpiresAt.toISOString()}):`);
       console.log(`  ${res.setupUrl}`);

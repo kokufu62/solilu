@@ -19,6 +19,7 @@ export interface InitActorOptions {
   contactEmail?: string;
   locale?: SupportedLocale;
   timezone?: string;
+  federationEnabled?: boolean;
 }
 
 const USERNAME_PATTERN = /^[a-zA-Z0-9_]{1,32}$/;
@@ -33,6 +34,7 @@ export async function initializeSoloInstance(
   setupUrl: string;
   setupTokenExpiresAt: Date;
   createdKeys: boolean;
+  federationEnabled: boolean;
 }> {
   if (!USERNAME_PATTERN.test(options.username)) {
     throw new Error(
@@ -40,9 +42,15 @@ export async function initializeSoloInstance(
     );
   }
 
+  if (config.QUEUE_BACKEND === "none" && options.federationEnabled === true) {
+    throw new Error("Cannot enable ActivityPub federation when QUEUE_BACKEND=none");
+  }
+  const federationEnabled =
+    config.QUEUE_BACKEND === "none" ? false : (options.federationEnabled ?? true);
+
   const locale = normalizeLocale(options.locale);
   const timezone = normalizeTimezone(options.timezone, defaultTimezoneForLocale(locale));
-  const defaultLegal = getDefaultLegalMarkdown(locale);
+  const defaultLegal = getDefaultLegalMarkdown(locale, { federationEnabled });
 
   // Ensure site_settings row exists
   const [existingSettings] = await dbCtx.db.select().from(siteSettings).limit(1);
@@ -50,14 +58,21 @@ export async function initializeSoloInstance(
     await dbCtx.db.insert(siteSettings).values({
       id: 1,
       siteName: options.siteName?.trim() || "solilu",
-      siteDescription: "Solo ActivityPub microblog",
+      siteDescription: federationEnabled ? "Solo ActivityPub microblog" : "Solo microblog",
       locale,
       timezone,
+      federationEnabled,
       contactEmail: options.contactEmail?.trim() || "",
       aboutMarkdown: defaultLegal.aboutMarkdown,
       privacyMarkdown: defaultLegal.privacyMarkdown,
     });
-  } else if (options.siteName || options.contactEmail || options.locale || options.timezone) {
+  } else if (
+    options.siteName ||
+    options.contactEmail ||
+    options.locale ||
+    options.timezone ||
+    options.federationEnabled !== undefined
+  ) {
     await dbCtx.db
       .update(siteSettings)
       .set({
@@ -65,6 +80,7 @@ export async function initializeSoloInstance(
         ...(options.contactEmail ? { contactEmail: options.contactEmail.trim() } : {}),
         ...(options.locale ? { locale } : {}),
         ...(options.timezone ? { timezone } : {}),
+        ...(options.federationEnabled !== undefined ? { federationEnabled } : {}),
         updatedAt: new Date(),
       })
       .where(eq(siteSettings.id, existingSettings.id));
@@ -133,5 +149,6 @@ export async function initializeSoloInstance(
     setupUrl,
     setupTokenExpiresAt: expiresAt,
     createdKeys,
+    federationEnabled,
   };
 }

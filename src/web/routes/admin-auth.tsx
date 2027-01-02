@@ -1,4 +1,5 @@
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server";
+import { eq } from "drizzle-orm";
 import type { Hono } from "hono";
 import {
   createAdminSession,
@@ -14,6 +15,9 @@ import {
   startPasskeyRegistration,
   validateSetupToken,
 } from "../../auth/webauthn.js";
+import { isFederationActive } from "../../config.js";
+import { siteSettings } from "../../db/schema.js";
+import { getDefaultLegalMarkdown, normalizeLocale } from "../../i18n/index.js";
 import { AdminLoginPage, AdminSetupPage } from "../views/admin-pages.js";
 import { adminLogger, type AdminHono, type AdminRouteDeps } from "./admin-helpers.js";
 import { getOrDefaultSiteSettings } from "./public.js";
@@ -37,7 +41,15 @@ export function registerAdminPublicAuthRoutes(app: Hono, deps: AdminRouteDeps): 
     ]);
     c.header("Cache-Control", "no-store");
     c.header("Referrer-Policy", "no-referrer");
-    return c.html(<AdminSetupPage settings={settings} token={token} valid={valid} />);
+    return c.html(
+      <AdminSetupPage
+        settings={settings}
+        token={token}
+        valid={valid}
+        queueBackendNone={config.QUEUE_BACKEND === "none"}
+        federationActive={isFederationActive(settings.federationEnabled, config)}
+      />,
+    );
   });
 
   // WebAuthn Passkey registration endpoints (requires valid setupToken OR active admin session + CSRF)
@@ -73,6 +85,7 @@ export function registerAdminPublicAuthRoutes(app: Hono, deps: AdminRouteDeps): 
       setupToken?: unknown;
       challengeId?: unknown;
       label?: unknown;
+      federationEnabled?: unknown;
       response?: RegistrationResponseJSON;
     };
 
@@ -112,6 +125,41 @@ export function registerAdminPublicAuthRoutes(app: Hono, deps: AdminRouteDeps): 
       );
 
       if (!session) {
+        if (typeof body.federationEnabled === "boolean") {
+          const nextFederationEnabled =
+            config.QUEUE_BACKEND === "none" ? false : body.federationEnabled;
+          const prevSettings = await getOrDefaultSiteSettings(dbCtx);
+          const locale = normalizeLocale(prevSettings.locale);
+          const prevDefaults = getDefaultLegalMarkdown(locale, {
+            federationEnabled: prevSettings.federationEnabled,
+          });
+          const nextDefaults = getDefaultLegalMarkdown(locale, {
+            federationEnabled: nextFederationEnabled,
+          });
+          const updatePatch: Partial<typeof siteSettings.$inferInsert> = {
+            federationEnabled: nextFederationEnabled,
+            updatedAt: new Date(),
+          };
+          if (prevSettings.aboutMarkdown === prevDefaults.aboutMarkdown) {
+            updatePatch.aboutMarkdown = nextDefaults.aboutMarkdown;
+          }
+          if (prevSettings.privacyMarkdown === prevDefaults.privacyMarkdown) {
+            updatePatch.privacyMarkdown = nextDefaults.privacyMarkdown;
+          }
+          if (
+            prevSettings.siteDescription === "Solo ActivityPub microblog" &&
+            !nextFederationEnabled
+          ) {
+            updatePatch.siteDescription = "Solo microblog";
+          } else if (
+            prevSettings.siteDescription === "Solo microblog" &&
+            nextFederationEnabled
+          ) {
+            updatePatch.siteDescription = "Solo ActivityPub microblog";
+          }
+          await dbCtx.db.update(siteSettings).set(updatePatch).where(eq(siteSettings.id, 1));
+        }
+
         const created = await createAdminSession(dbCtx, verified.actorId);
         setSessionCookie(c, config, created.rawToken, created.expiresAt);
       }

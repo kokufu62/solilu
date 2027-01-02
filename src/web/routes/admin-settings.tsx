@@ -2,6 +2,7 @@ import { count, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import { uuidv7 } from "uuidv7";
 import { federateActorProfileUpdate } from "../../ap/federation.js";
 import { verifyCsrfRequest } from "../../auth/session.js";
+import { isFederationActive } from "../../config.js";
 import {
   actor,
   blockedActors,
@@ -102,9 +103,11 @@ export function registerAdminSettingsRoutes(adminApp: AdminHono, deps: AdminRout
       newFollowerActorUris.length,
     );
 
+    const federationActive = isFederationActive(settings.federationEnabled, config);
+
     // Mark displayed new followers as seen atomically & monotonically (preserving Postgres microsecond precision
     // and never swallowing concurrent followers that arrive after this query snapshot).
-    if (newFollowerActorUris.length > 0 && !isNonViewRequest) {
+    if (federationActive && newFollowerActorUris.length > 0 && !isNonViewRequest) {
       await dbCtx.db
         .update(siteSettings)
         .set({
@@ -113,7 +116,11 @@ export function registerAdminSettingsRoutes(adminApp: AdminHono, deps: AdminRout
         .where(eq(siteSettings.id, 1));
     }
 
-    const followBadgeCount = isNonViewRequest ? pendingCount + newFollowerCount : pendingCount;
+    const followBadgeCount = !federationActive
+      ? 0
+      : isNonViewRequest
+        ? pendingCount + newFollowerCount
+        : pendingCount;
     const flash = c.req.query("msg");
 
     return c.html(
@@ -136,6 +143,8 @@ export function registerAdminSettingsRoutes(adminApp: AdminHono, deps: AdminRout
         csrfToken={session.csrfToken}
         flashMessage={flash}
         followBadgeCount={followBadgeCount}
+        federationActive={federationActive}
+        queueBackendNone={config.QUEUE_BACKEND === "none"}
       />,
     );
   });
@@ -237,7 +246,7 @@ export function registerAdminSettingsRoutes(adminApp: AdminHono, deps: AdminRout
     return c.redirect("/admin?msg=" + encodeURIComponent(t.flashProfileUpdated));
   });
 
-  // Fediverse consent signals (discoverable / indexable) in Advanced Settings
+  // ActivityPub federation mode (ON/OFF) & Fediverse consent signals (discoverable / indexable) in Advanced Settings
   adminApp.post("/federation", async (c) => {
     const session = c.get("adminSession");
     const form = await c.req.parseBody();
@@ -245,25 +254,63 @@ export function registerAdminSettingsRoutes(adminApp: AdminHono, deps: AdminRout
       return c.text("Invalid CSRF token", 403);
     }
 
-    const discoverable = form.discoverable === "1" || form.discoverable === "on";
-    const indexable = form.indexable === "1" || form.indexable === "on";
+    const prevSettings = await getOrDefaultSiteSettings(dbCtx);
+    const hasFederationField =
+      form.federation_enabled_present === "1" || form.federation_enabled !== undefined;
+    const requestedFederationEnabled = hasFederationField
+      ? form.federation_enabled === "1" || form.federation_enabled === "on"
+      : prevSettings.federationEnabled;
+    const federationBlockedByQueueNone =
+      config.QUEUE_BACKEND === "none" &&
+      hasFederationField &&
+      (form.federation_enabled === "1" || form.federation_enabled === "on");
+    const federationEnabled =
+      config.QUEUE_BACKEND === "none" ? false : requestedFederationEnabled;
 
-    await dbCtx.db
-      .update(actor)
-      .set({
-        discoverable,
-        indexable,
-        updatedAt: new Date(),
-      })
-      .where(eq(actor.id, session.actorId));
+    if (hasFederationField) {
+      await dbCtx.db
+        .insert(siteSettings)
+        .values({
+          id: 1,
+          federationEnabled,
+          updatedAt: new Date(),
+        })
+        .onConflictDoUpdate({
+          target: siteSettings.id,
+          set: {
+            federationEnabled,
+            updatedAt: new Date(),
+          },
+        });
+    }
 
-    await federateActorProfileUpdate(dbCtx, config, federation).catch((err) => {
-      adminLogger.warn("Failed to federate consent update: {error}", { error: err });
-    });
+    const hasConsentFields =
+      form.consent_fields_present === "1" ||
+      form.discoverable !== undefined ||
+      form.indexable !== undefined;
+    if (hasConsentFields) {
+      const discoverable = form.discoverable === "1" || form.discoverable === "on";
+      const indexable = form.indexable === "1" || form.indexable === "on";
 
-    const settings = await getOrDefaultSiteSettings(dbCtx);
-    const t = getMessages(settings.locale);
-    return c.redirect("/admin?msg=" + encodeURIComponent(t.flashFederationUpdated));
+      await dbCtx.db
+        .update(actor)
+        .set({
+          discoverable,
+          indexable,
+          updatedAt: new Date(),
+        })
+        .where(eq(actor.id, session.actorId));
+
+      await federateActorProfileUpdate(dbCtx, config, federation).catch((err) => {
+        adminLogger.warn("Failed to federate consent update: {error}", { error: err });
+      });
+    }
+
+    const t = getMessages(prevSettings.locale);
+    const flashMsg = federationBlockedByQueueNone
+      ? t.flashFederationQueueNone
+      : t.flashFederationUpdated;
+    return c.redirect("/admin?msg=" + encodeURIComponent(flashMsg));
   });
 
   // Site settings (name, description, contact email, locale, timezone, color mode, theme color, icon, default visibility)
@@ -386,7 +433,9 @@ export function registerAdminSettingsRoutes(adminApp: AdminHono, deps: AdminRout
         };
       }
 
-      const defaultLegal = getDefaultLegalMarkdown(locale);
+      const defaultLegal = getDefaultLegalMarkdown(locale, {
+        federationEnabled: isFederationActive(prevSettings.federationEnabled, config),
+      });
       await dbCtx.db
         .insert(siteSettings)
         .values({
@@ -494,7 +543,9 @@ export function registerAdminSettingsRoutes(adminApp: AdminHono, deps: AdminRout
 
     const settings = await getOrDefaultSiteSettings(dbCtx);
     const locale = normalizeLocale(settings.locale);
-    const defaultLegal = getDefaultLegalMarkdown(locale);
+    const defaultLegal = getDefaultLegalMarkdown(locale, {
+      federationEnabled: isFederationActive(settings.federationEnabled, config),
+    });
 
     await dbCtx.db
       .insert(siteSettings)

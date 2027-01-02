@@ -13,7 +13,7 @@ const envSchema = z.object({
     .string()
     .trim()
     .min(32, "APP_ENCRYPTION_KEY must be at least 32 characters (64 hex chars recommended)"),
-  QUEUE_BACKEND: z.enum(["local", "cloud-tasks"]).default("local"),
+  QUEUE_BACKEND: z.enum(["local", "cloud-tasks", "none"]).default("local"),
   GCP_PROJECT_ID: z.string().optional(),
   GCP_LOCATION: z.string().optional(),
   CLOUD_TASKS_QUEUE: z.string().optional(),
@@ -81,10 +81,23 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     ) {
       throw new Error("In production, DATABASE_URL must point to PostgreSQL");
     }
-    if (parsed.QUEUE_BACKEND !== "cloud-tasks") {
-      throw new Error("In production, QUEUE_BACKEND must be 'cloud-tasks' (in-memory queue is forbidden)");
+    if (parsed.QUEUE_BACKEND !== "cloud-tasks" && parsed.QUEUE_BACKEND !== "none") {
+      throw new Error(
+        "In production, QUEUE_BACKEND must be 'cloud-tasks' or 'none' (in-memory queue is forbidden)",
+      );
     }
   }
 
   return parsed;
+}
+
+/**
+ * Returns whether ActivityPub federation is effectively enabled for this instance.
+ * When QUEUE_BACKEND is "none", federation is always treated as disabled even if DB has true.
+ */
+export function isFederationActive(
+  federationEnabled: boolean,
+  config: Pick<AppConfig, "QUEUE_BACKEND">,
+): boolean {
+  return config.QUEUE_BACKEND !== "none" && federationEnabled;
 }

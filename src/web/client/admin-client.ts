@@ -76,11 +76,16 @@ if (setupBtn) {
     const setupToken = setupBtn.dataset.setupToken ?? "";
     const labelInput = document.getElementById("setup-passkey-label") as HTMLInputElement | null;
     const label = labelInput?.value?.trim() || "Primary Passkey";
+    const federationCheckbox = document.getElementById(
+      "setup-federation-enabled",
+    ) as HTMLInputElement | null;
+    const federationEnabled = federationCheckbox ? federationCheckbox.checked : undefined;
     void runPasskeyRegistration({
       button: setupBtn,
       label,
       waitingMessage: cm.waitingPasskeyCreate,
       setupToken,
+      federationEnabled,
       onSuccess: () => {
         core.clearTimelineSnapshot();
         window.location.replace("/admin/compose");
@@ -604,6 +609,7 @@ function initUnifiedFloatingComposer(): {
   const sensitiveCheck = form.querySelector<HTMLInputElement>('input[name="is_sensitive"]');
 
   const defaultVis = form.dataset.defaultVisibility === "followers" ? "followers" : "public";
+  const isFederationActive = form.dataset.federationActive !== "0";
   const publishLabel = submitBtn?.dataset.labelPublish || submitBtn?.textContent?.trim() || "Post";
   const updateLabel = submitBtn?.dataset.labelUpdate || "Update";
   const maxLen = Number(contentTa?.dataset.maxLength) || 30_000;
@@ -636,8 +642,11 @@ function initUnifiedFloatingComposer(): {
   const setVis = (v: "public" | "followers") => {
     if (visInput) visInput.value = v;
     if (visLabelEl) {
+      const restrictedLabel = isFederationActive
+        ? cm.visibilityFollowersLabel
+        : cm.visibilityPrivateLabel;
       visLabelEl.textContent =
-        v === "followers" ? `🔒 ${cm.visibilityFollowersLabel}` : `🌐 ${cm.visibilityPublicLabel}`;
+        v === "followers" ? `🔒 ${restrictedLabel}` : `🌐 ${cm.visibilityPublicLabel}`;
     }
   };
 
