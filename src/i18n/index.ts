@@ -397,6 +397,13 @@ export interface Messages {
   colorModeSystem: string;
   colorModeLight: string;
   colorModeDark: string;
+  fontSizeLabel: string;
+  fontSizeXs: string;
+  fontSizeSm: string;
+  fontSizeMd: string;
+  fontSizeLg: string;
+  fontSizeXl: string;
+  fontSizePreviewSample: string;
   themeColor: string;
   customColorLabel: string;
   themePresets: ReadonlyArray<{ hex: string; label: string }>;
@@ -631,6 +638,14 @@ const JA_MESSAGES: Messages = {
   colorModeSystem: "システムに合わせる",
   colorModeLight: "ライト",
   colorModeDark: "ダーク",
+  fontSizeLabel: "文字サイズ",
+  fontSizeXs: "極小",
+  fontSizeSm: "小",
+  fontSizeMd: "中（標準）",
+  fontSizeLg: "大",
+  fontSizeXl: "特大",
+  fontSizePreviewSample:
+    "文字サイズのプレビューです。タイムラインの投稿やメニューの読みやすさを確認できます。",
   themeColor: "テーマカラー",
   customColorLabel: "カスタムカラーを選択",
   themePresets: [
@@ -877,6 +892,14 @@ const EN_MESSAGES: Messages = {
   colorModeSystem: "System",
   colorModeLight: "Light",
   colorModeDark: "Dark",
+  fontSizeLabel: "Font size",
+  fontSizeXs: "Extra Small",
+  fontSizeSm: "Small",
+  fontSizeMd: "Medium (Default)",
+  fontSizeLg: "Large",
+  fontSizeXl: "Extra Large",
+  fontSizePreviewSample:
+    "Font size preview. Check how timeline posts and menu text read at this size.",
   themeColor: "Theme color",
   customColorLabel: "Choose custom color",
   themePresets: [

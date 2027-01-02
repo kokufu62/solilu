@@ -49,7 +49,7 @@ export function FollowersSettingsSection({
   return (
     <section class="px-4 py-5 sm:px-6">
       <div class="flex flex-wrap items-center gap-2">
-        <h2 class="text-[13px] font-bold text-stone-700">{t.followersHeading}</h2>
+        <h2 class="solilu-text-nav font-bold text-stone-700">{t.followersHeading}</h2>
         {newFollowerCount > 0 && (
           <span
             data-new-followers-badge
@@ -290,7 +290,7 @@ export function ProfileSettingsSection({
   const t = getMessages(locale);
   return (
     <section class="px-4 py-5 sm:px-6">
-      <h2 class="text-[13px] font-bold text-stone-700">{t.profileHeading}</h2>
+      <h2 class="solilu-text-nav font-bold text-stone-700">{t.profileHeading}</h2>
       <form
         method="post"
         action="/admin/profile"
@@ -430,7 +430,7 @@ export function SiteSettingsSection({
   const restrictedVisibilityLabel = federationActive ? t.visibilityFollowers : t.visibilityPrivate;
   return (
     <section class="px-4 py-5 sm:px-6">
-      <h2 class="text-[13px] font-bold text-stone-700">{t.siteSettingsHeading}</h2>
+      <h2 class="solilu-text-nav font-bold text-stone-700">{t.siteSettingsHeading}</h2>
       <form
         method="post"
         action="/admin/settings"
@@ -550,62 +550,102 @@ export function SiteSettingsSection({
                 </option>
               </select>
             </label>
-            <div class="block text-[11.5px] font-semibold text-stone-500">
-              <span>{t.themeColor}</span>
-              <div class="mt-2 flex flex-wrap items-center gap-2">
-                {t.themePresets.map((preset) => {
-                  const active = settings.themeColor.toLowerCase() === preset.hex;
-                  return (
-                    <button
-                      key={preset.hex}
-                      type="button"
-                      data-theme-preset={preset.hex}
-                      aria-label={preset.label}
-                      title={preset.label}
-                      style={`background-color: ${preset.hex}`}
-                      class={`h-7 w-7 cursor-pointer rounded-full border border-black/10 transition hover:scale-110 ${
-                        active ? "ring-2 ring-stone-700 ring-offset-2" : ""
-                      }`}
-                    />
-                  );
-                })}
-
-                <label
-                  id="btn-custom-theme-color"
-                  title={t.customColorLabel}
-                  class="relative inline-flex h-7 cursor-pointer items-center gap-1 rounded-full border border-stone-300 bg-white px-2.5 text-[11px] font-medium text-stone-600 transition hover:bg-stone-50"
+            <label class="block text-[11.5px] font-semibold text-stone-500">
+              {t.fontSizeLabel}
+              <select
+                id="input-font-size"
+                name="font_size"
+                class="solilu-select solilu-air-input mt-1.5 w-full cursor-pointer rounded-xl py-2 text-sm text-stone-700"
+              >
+                <option value="xs" selected={settings.fontSize === "xs"}>
+                  {t.fontSizeXs}
+                </option>
+                <option value="sm" selected={settings.fontSize === "sm"}>
+                  {t.fontSizeSm}
+                </option>
+                <option
+                  value="md"
+                  selected={
+                    settings.fontSize !== "xs" &&
+                    settings.fontSize !== "sm" &&
+                    settings.fontSize !== "lg" &&
+                    settings.fontSize !== "xl"
+                  }
                 >
-                  <svg
-                    class="h-3.5 w-3.5 shrink-0"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    aria-hidden="true"
-                  >
-                    <path
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      d="M12 3a9 9 0 1 0 0 18h1.5a2.5 2.5 0 0 0 0-5H13a1 1 0 0 1-1-1 1 1 0 0 1 1-1h2a6 6 0 0 0 6-6c0-2.76-4.03-5-9-5Z"
-                    />
-                    <circle cx="7.5" cy="10.5" r="1" fill="currentColor" />
-                    <circle cx="10.5" cy="7.5" r="1" fill="currentColor" />
-                    <circle cx="15.5" cy="8.5" r="1" fill="currentColor" />
-                  </svg>
-                  <span id="custom-theme-hex" class="font-mono text-[10px] leading-none">
-                    {settings.themeColor}
-                  </span>
-                  <span class="sr-only">{t.customColorLabel}</span>
-                  <input
-                    id="input-theme-color"
-                    type="color"
-                    name="theme_color"
-                    aria-label={t.customColorLabel}
-                    value={settings.themeColor}
-                    class="sr-only"
+                  {t.fontSizeMd}
+                </option>
+                <option value="lg" selected={settings.fontSize === "lg"}>
+                  {t.fontSizeLg}
+                </option>
+                <option value="xl" selected={settings.fontSize === "xl"}>
+                  {t.fontSizeXl}
+                </option>
+              </select>
+            </label>
+          </div>
+          <div
+            data-font-size-preview
+            class="solilu-preview-striped rounded-xl px-3.5 py-2.5"
+          >
+            <div class="prose-solilu leading-relaxed text-stone-700">
+              {t.fontSizePreviewSample}
+            </div>
+          </div>
+          <div class="block text-[11.5px] font-semibold text-stone-500">
+            <span>{t.themeColor}</span>
+            <div class="mt-2 flex flex-wrap items-center gap-2">
+              {t.themePresets.map((preset) => {
+                const active = settings.themeColor.toLowerCase() === preset.hex;
+                return (
+                  <button
+                    key={preset.hex}
+                    type="button"
+                    data-theme-preset={preset.hex}
+                    aria-label={preset.label}
+                    title={preset.label}
+                    style={`background-color: ${preset.hex}`}
+                    class={`h-7 w-7 cursor-pointer rounded-full border border-black/10 transition hover:scale-110 ${
+                      active ? "ring-2 ring-stone-700 ring-offset-2" : ""
+                    }`}
                   />
-                </label>
-              </div>
+                );
+              })}
+
+              <label
+                id="btn-custom-theme-color"
+                title={t.customColorLabel}
+                class="relative inline-flex h-7 cursor-pointer items-center gap-1 rounded-full border border-stone-300 bg-white px-2.5 text-[11px] font-medium text-stone-600 transition hover:bg-stone-50"
+              >
+                <svg
+                  class="h-3.5 w-3.5 shrink-0"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  aria-hidden="true"
+                >
+                  <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    d="M12 3a9 9 0 1 0 0 18h1.5a2.5 2.5 0 0 0 0-5H13a1 1 0 0 1-1-1 1 1 0 0 1 1-1h2a6 6 0 0 0 6-6c0-2.76-4.03-5-9-5Z"
+                  />
+                  <circle cx="7.5" cy="10.5" r="1" fill="currentColor" />
+                  <circle cx="10.5" cy="7.5" r="1" fill="currentColor" />
+                  <circle cx="15.5" cy="8.5" r="1" fill="currentColor" />
+                </svg>
+                <span id="custom-theme-hex" class="font-mono text-[10px] leading-none">
+                  {settings.themeColor}
+                </span>
+                <span class="sr-only">{t.customColorLabel}</span>
+                <input
+                  id="input-theme-color"
+                  type="color"
+                  name="theme_color"
+                  aria-label={t.customColorLabel}
+                  value={settings.themeColor}
+                  class="sr-only"
+                />
+              </label>
             </div>
           </div>
         </div>
@@ -774,7 +814,7 @@ export function LegalSettingsSection({
   const t = getMessages(locale);
   return (
     <section class="px-4 py-5 sm:px-6">
-      <h2 class="text-[13px] font-bold text-stone-700">{t.legalHeading}</h2>
+      <h2 class="solilu-text-nav font-bold text-stone-700">{t.legalHeading}</h2>
       <form method="post" action="/admin/legal" data-dirty-save-form="1" class="mt-3.5 space-y-3">
         <input type="hidden" name="csrf_token" value={csrfToken} />
         <label class="block text-[11.5px] font-semibold text-stone-500">
@@ -841,7 +881,7 @@ export function AdvancedSettingsSection({
   const t = getMessages(locale);
   return (
     <details open={openAdvanced} data-keep-open-key="advanced-settings" class="group">
-      <summary class="flex cursor-pointer list-none items-center justify-between px-4 py-4 text-[13px] font-bold text-stone-600 transition hover:text-green-800 sm:px-6 [&::-webkit-details-marker]:hidden">
+      <summary class="solilu-text-nav flex cursor-pointer list-none items-center justify-between px-4 py-4 font-bold text-stone-600 transition hover:text-green-800 sm:px-6 [&::-webkit-details-marker]:hidden">
         <span class="inline-flex items-center gap-2">
           <svg
             class="h-4 w-4 shrink-0 text-stone-400"

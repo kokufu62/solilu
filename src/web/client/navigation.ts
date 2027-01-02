@@ -305,6 +305,8 @@ async function refreshReplaceScopeInPlace(redirectUrl: string): Promise<boolean>
     }
     const nextTheme = nextHtml.dataset.theme;
     if (nextTheme) document.documentElement.dataset.theme = nextTheme;
+    const nextFontSize = nextHtml.dataset.fontSize;
+    if (nextFontSize) document.documentElement.dataset.fontSize = nextFontSize;
     const nextBrand = nextHtml.style.getPropertyValue("--solilu-brand");
     if (nextBrand) document.documentElement.style.setProperty("--solilu-brand", nextBrand);
     if (doc.title) document.title = doc.title;

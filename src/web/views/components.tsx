@@ -155,7 +155,7 @@ export function ProfileCard({
         </div>
 
         <div class="min-w-0">
-          <div class="truncate text-[14px] font-bold text-stone-700">{actorRow.displayName}</div>
+          <div class="solilu-text-title truncate font-bold text-stone-700">{actorRow.displayName}</div>
           {federationActive && (
             <div class="mt-0.5 flex items-center gap-1">
               <p class="truncate font-mono text-[10.5px] text-stone-500">{handle}</p>
@@ -182,7 +182,7 @@ export function ProfileCard({
         </div>
 
         {summaryHtml && (
-          <p class="mt-2 break-words text-[12px] leading-relaxed text-stone-600">
+          <p class="solilu-text-bio mt-2 break-words leading-relaxed text-stone-600">
             {raw(summaryHtml)}
           </p>
         )}
@@ -191,7 +191,7 @@ export function ProfileCard({
           <button
             type="button"
             data-open-dialog="solilu-follow-modal"
-            class="mt-3 w-full cursor-pointer rounded-full bg-green-500 px-3 py-1.5 text-[12px] font-semibold text-white shadow-xs transition hover:bg-green-600 active:scale-[0.98]"
+            class="solilu-text-bio mt-3 w-full cursor-pointer rounded-full bg-green-500 px-3 py-1.5 font-semibold text-white shadow-xs transition hover:bg-green-600 active:scale-[0.98]"
           >
             {t.follow}
           </button>
@@ -290,7 +290,7 @@ export function PostCard({
 
   const bodyBlock = (
     <div>
-      <div data-collapsible-prose class="prose-solilu text-[13.5px] text-stone-700">
+      <div data-collapsible-prose class="prose-solilu text-stone-700">
         {raw(post.contentHtml)}
       </div>
       {post.attachments.length > 0 && (
@@ -431,7 +431,7 @@ export function PostCard({
       const openByDefault = hasCwText && expandCwByDefault;
       return (
         <details open={openByDefault}>
-          <summary class="cursor-pointer select-none text-[13px] font-medium text-stone-600 hover:text-green-700">
+          <summary class="solilu-text-nav cursor-pointer select-none font-medium text-stone-600 hover:text-green-700">
             {cwLabel}
           </summary>
           <div class="mt-2">
@@ -694,7 +694,7 @@ export function PostCard({
 
             <div
               data-post-menu-panel
-              class="absolute right-0 bottom-full z-[35] mb-1.5 w-36 max-w-[calc(100vw-1rem)] overflow-hidden rounded-xl border border-green-200 bg-white py-1 text-xs shadow-lg"
+              class="absolute right-0 bottom-full z-[35] mb-1.5 min-w-36 w-max max-w-[calc(100vw-1rem)] overflow-hidden rounded-xl border border-green-200 bg-white py-1 text-xs shadow-lg"
             >
               <a
                 href={`/posts/${post.id}`}
@@ -894,7 +894,7 @@ export function FloatingComposeModal({
               data-max-length={MAX_POST_MARKDOWN_LEN}
               placeholder={t.contentPlaceholder}
               aria-label={t.contentAriaLabel}
-              class="w-full resize-y bg-transparent text-[14px] leading-relaxed text-stone-700 placeholder:text-stone-400 focus:outline-none"
+              class="solilu-text-body w-full resize-y bg-transparent leading-relaxed text-stone-700 placeholder:text-stone-400 focus:outline-none"
             />
             <p
               data-composer-length-warning
@@ -910,7 +910,7 @@ export function FloatingComposeModal({
             class="solilu-preview-striped mx-3.5 mb-2.5 hidden max-h-36 overflow-y-auto rounded-xl px-3 py-2"
           >
             <div class="mb-1 text-[10px] font-semibold tracking-wider text-green-700">PREVIEW</div>
-            <div data-composer-preview-body class="prose-solilu text-[13px] text-stone-700" />
+            <div data-composer-preview-body class="prose-solilu text-stone-700" />
           </div>
 
           {/* Media picker feedback & previews */}

@@ -11,6 +11,7 @@ import {
   followRequests,
   passkeys,
   siteSettings,
+  type FontSize,
   type LikeCountVisibility,
   type MediaThumbnailSize,
 } from "../../db/schema.js";
@@ -341,6 +342,15 @@ export function registerAdminSettingsRoutes(adminApp: AdminHono, deps: AdminRout
       rawColorMode === "dark" || rawColorMode === "light" ? rawColorMode : "system";
     const themeColorRaw = String(form.theme_color ?? "#22c55e").trim();
     const themeColor = /^#[0-9a-fA-F]{6}$/.test(themeColorRaw) ? themeColorRaw : "#22c55e";
+    const rawFontSize = String(form.font_size ?? prevSettings.fontSize ?? "md").trim();
+    const fontSize: FontSize =
+      rawFontSize === "xs" ||
+      rawFontSize === "sm" ||
+      rawFontSize === "md" ||
+      rawFontSize === "lg" ||
+      rawFontSize === "xl"
+        ? rawFontSize
+        : "md";
     const defaultVisibility =
       String(form.default_visibility ?? "public") === "followers" ? "followers" : "public";
     const mediaThumbnailSize: MediaThumbnailSize =
@@ -447,6 +457,7 @@ export function registerAdminSettingsRoutes(adminApp: AdminHono, deps: AdminRout
           timezone,
           colorMode,
           themeColor,
+          fontSize,
           defaultVisibility,
           mediaThumbnailSize,
           likeCountVisibility,
@@ -468,6 +479,7 @@ export function registerAdminSettingsRoutes(adminApp: AdminHono, deps: AdminRout
             timezone,
             colorMode,
             themeColor,
+            fontSize,
             defaultVisibility,
             mediaThumbnailSize,
             likeCountVisibility,

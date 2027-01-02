@@ -68,6 +68,14 @@ export function Layout({
     settings.colorMode === "dark" || settings.colorMode === "light"
       ? settings.colorMode
       : "system";
+  const fontSize =
+    settings.fontSize === "xs" ||
+    settings.fontSize === "sm" ||
+    settings.fontSize === "md" ||
+    settings.fontSize === "lg" ||
+    settings.fontSize === "xl"
+      ? settings.fontSize
+      : "md";
   const hasCustomIcon = Boolean(settings.siteIconUrl);
   const brandIconUrl = settings.siteIconUrl || assetUrl("/icons/solilu-mark.svg");
   const appleTouchIconUrl =
@@ -87,8 +95,8 @@ export function Layout({
 
   const navLinkClass = (key: ActiveNav) =>
     activeNav === key
-      ? "flex items-center gap-2.5 rounded-xl bg-green-100/90 px-3 py-2 text-[13px] font-semibold text-green-900"
-      : "flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium text-stone-600 transition hover:bg-green-50/80 hover:text-stone-700";
+      ? "solilu-text-nav flex items-center gap-2.5 rounded-xl bg-green-100/90 px-3 py-2 font-semibold text-green-900"
+      : "solilu-text-nav flex items-center gap-2.5 rounded-xl px-3 py-2 font-medium text-stone-600 transition hover:bg-green-50/80 hover:text-stone-700";
 
   const menuContent = (
     <div class="flex flex-col gap-3">
@@ -109,13 +117,13 @@ export function Layout({
           <div class="min-w-0">
             <div
               data-site-brand-name
-              class="truncate text-[14.5px] font-bold tracking-tight text-stone-700 transition group-hover:text-green-700"
+              class="solilu-text-title truncate font-bold tracking-tight text-stone-700 transition group-hover:text-green-700"
             >
               {settings.siteName}
             </div>
             <div
               data-site-brand-desc
-              class="truncate text-[11px] text-stone-500"
+              class="solilu-text-meta truncate text-stone-500"
             >
               {settings.siteDescription}
             </div>
@@ -297,7 +305,7 @@ export function Layout({
                   <input type="hidden" name="csrf_token" value={csrfToken} />
                   <button
                     type="submit"
-                    class="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13px] font-medium text-stone-600 transition hover:bg-red-50/70 hover:text-red-600"
+                    class="solilu-text-nav flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left font-medium text-stone-600 transition hover:bg-red-50/70 hover:text-red-600"
                   >
                     <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                       <path stroke-linecap="round" stroke-linejoin="round" d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4m7 14 5-5-5-5m5 5H9" />
@@ -366,6 +374,7 @@ export function Layout({
       <html
         lang={locale}
         data-theme={colorMode}
+        data-font-size={fontSize}
         data-federation={federationActive ? "on" : "off"}
         style={`--solilu-brand: ${themeColor}`}
       >
@@ -486,7 +495,7 @@ export function Layout({
               <a
                 href="#"
                 data-header-brand-link
-                class="min-w-0 truncate text-center text-[15px] font-bold tracking-tight text-stone-700 transition hover:text-green-700"
+                class="solilu-text-title min-w-0 truncate text-center font-bold tracking-tight text-stone-700 transition hover:text-green-700"
               >
                 {resolvedHeaderTitle}
               </a>
