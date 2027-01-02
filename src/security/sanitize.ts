@@ -36,6 +36,32 @@ function ensureRubyFallbackRp(sanitizedHtml: string): string {
   });
 }
 
+/**
+ * Keeps page-level <h1> unique by shifting heading levels down by one step
+ * whenever sanitized body HTML contains an <h1> (h1->h2, h2->h3, ..., h5/h6->h6).
+ * Content that already starts at h2+ keeps its original heading levels.
+ */
+function normalizeHeadingLevels(sanitizedHtml: string): string {
+  if (!/<h1(?:\s|>)/i.test(sanitizedHtml)) {
+    return sanitizedHtml;
+  }
+  return sanitizedHtml.replace(/<(\/?)h([1-6])>/gi, (_full, slash: string, levelStr: string) => {
+    const nextLevel = Math.min(Number(levelStr) + 1, 6);
+    return `<${slash}h${nextLevel}>`;
+  });
+}
+
+/**
+ * Converts HTML heading tags (h1-h6) to bold paragraphs for ActivityPub Note delivery,
+ * so servers that strip heading tags (e.g. Mastodon, Misskey) still render them clearly.
+ */
+export function formatHtmlForActivityPub(contentHtml: string): string {
+  return contentHtml.replace(
+    /<h([1-6])(?:\s[^>]*)?>([\s\S]*?)<\/h\1>/gi,
+    "<p><strong>$2</strong></p>",
+  );
+}
+
 export function extractHashtags(markdown: string): string[] {
   // Strip fenced code blocks and inline code before scanning hashtags
   const withoutCode = markdown
@@ -80,6 +106,12 @@ export function renderMarkdownToSafeHtml(markdown: string, origin: string): stri
       "p",
       "br",
       "a",
+      "h1",
+      "h2",
+      "h3",
+      "h4",
+      "h5",
+      "h6",
       "strong",
       "em",
       "del",
@@ -98,10 +130,18 @@ export function renderMarkdownToSafeHtml(markdown: string, origin: string): stri
       "ul",
       "ol",
       "li",
+      "table",
+      "thead",
+      "tbody",
+      "tr",
+      "th",
+      "td",
       "span",
     ],
     allowedAttributes: {
       a: ["href", "rel", "class"],
+      th: ["align"],
+      td: ["align"],
       span: ["class"],
     },
     allowedSchemes: ["https", "http"],
@@ -121,10 +161,22 @@ export function renderMarkdownToSafeHtml(markdown: string, origin: string): stri
           },
         };
       },
+      th: (tagName, attribs) => {
+        const align = (attribs.align ?? "").toLowerCase();
+        const safeAttribs: sanitizeHtml.Attributes =
+          align === "left" || align === "center" || align === "right" ? { align } : {};
+        return { tagName, attribs: safeAttribs };
+      },
+      td: (tagName, attribs) => {
+        const align = (attribs.align ?? "").toLowerCase();
+        const safeAttribs: sanitizeHtml.Attributes =
+          align === "left" || align === "center" || align === "right" ? { align } : {};
+        return { tagName, attribs: safeAttribs };
+      },
     },
   }).trim();
 
-  return ensureRubyFallbackRp(sanitized);
+  return ensureRubyFallbackRp(normalizeHeadingLevels(sanitized));
 }
 
 export function sanitizePlainText(input: string, maxLength = 500): string {

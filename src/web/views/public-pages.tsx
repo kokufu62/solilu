@@ -291,6 +291,9 @@ export function LegalPage({
   csrfToken?: string;
   followBadgeCount?: number;
 }) {
+  const t = getMessages(settings.locale);
+  const counterpartHref = kind === "about" ? "/privacy" : "/about";
+  const counterpartLabel = kind === "about" ? t.privacyNav : t.aboutNav;
   return (
     <Layout
       title={title}
@@ -303,9 +306,50 @@ export function LegalPage({
       activeNav={kind}
       followBadgeCount={followBadgeCount}
     >
-      <article class="solilu-air-card border-x-0 bg-white p-5 sm:rounded-2xl sm:border sm:p-6">
-        <h1 class="mb-3.5 hidden text-base font-bold text-stone-700 lg:block">{title}</h1>
-        <div class="prose-solilu text-[13px] text-stone-600">{raw(htmlContent)}</div>
+      <article class="solilu-air-card border-x-0 border-t-0 bg-white px-4 py-5 sm:rounded-2xl sm:border sm:p-6">
+        <header class="solilu-air-divider mb-5 hidden border-b pb-3.5 lg:block">
+          <h1 class="text-[17px] font-bold tracking-tight text-stone-700">{title}</h1>
+        </header>
+        <div class="prose-solilu prose-solilu-doc text-[13.5px] text-stone-700">
+          {raw(htmlContent)}
+        </div>
+        <footer class="solilu-air-divider mt-6 flex flex-wrap items-center justify-between gap-3 border-t pt-4 text-xs text-stone-500">
+          <a
+            href={counterpartHref}
+            class="inline-flex items-center gap-1.5 font-medium text-green-700 transition hover:text-green-900 hover:underline"
+          >
+            <span class="solilu-label">{counterpartLabel}</span>
+            <svg
+              class="h-3.5 w-3.5 shrink-0"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              aria-hidden="true"
+            >
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+            </svg>
+          </a>
+          {settings.contactEmail && (
+            <a
+              href={`mailto:${settings.contactEmail}`}
+              class="inline-flex items-center gap-1.5 text-stone-500 transition hover:text-green-700 hover:underline"
+            >
+              <svg
+                class="h-3.5 w-3.5 shrink-0"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                aria-hidden="true"
+              >
+                <rect x="3" y="5" width="18" height="14" rx="2" />
+                <path stroke-linecap="round" stroke-linejoin="round" d="m3 7 9 6 9-6" />
+              </svg>
+              <span class="solilu-label">{t.contact}</span>
+            </a>
+          )}
+        </footer>
       </article>
     </Layout>
   );
